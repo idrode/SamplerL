@@ -3661,6 +3661,7 @@ track("drums", amen)
 | `synth("sub")` | `tone` (continuo), `drive` (continuo), `glide` (continuo), `sub` (continuo), `sub_pan` (continuo), `sub_drive` (continuo) |
 | `synth("subharm")` | `cutoff` (continuo), `res` (continuo), `envmod` (continuo), `fdecay` (continuo), `glide` (continuo), `drive` (continuo), `attack` (continuo), `decay` (continuo) |
 | `synth("sh101")` | `saw` (continuo), `pulse` (continuo), `pw` (continuo), `pwm_amt` (continuo), `noise` (continuo), `cutoff` (continuo), `res` (continuo), `env_amt` (continuo), `kbd` (continuo), `res_comp` (continuo), `glide` (continuo), `lfo_rate` (continuo), `lfo_pitch` (continuo), `lfo_filter` (continuo), `drift` (continuo), `sub` (continuo), `sub_pan` (continuo), `sub_drive` (continuo) |
+| `synth("kick")` | `sweep` (continuo), `sweep_t` (por golpe), `sweep_curve` (por golpe), `decay` (continuo), `tail` (por golpe), `click` (continuo), `click_t` (por golpe), `click_tone` (continuo), `body` (continuo), `drive` (continuo), `cutoff` (continuo), `level` (continuo), `pan` (continuo), `glide` (continuo) |
 | `mod (todos)` | `amount` (continuo) |
 | `mod {"ahdsr"}` | `a` (continuo), `h` (continuo), `d` (continuo), `s` (continuo), `r` (continuo) |
 | `mod {"lfo"}` | `rate` (continuo) |
@@ -3714,6 +3715,11 @@ track("drums", amen)
 | `synth("sh101")` | `hpf`, `lfo_sync`, `sub_div` | es un divisor entero: entre dividir por 2 y por 3 no hay nada que recorrer |
 | `synth("sh101")` | `a`, `d`, `s`, `r` | la envolvente se fija con el sintetizador al cargar; para mover el volumen en el tiempo, el de la pista (`:gain()` con `ramp()` o `lfo()`) |
 | `synth("sh101")` | `seed` | es la semilla del azar: entre dos semillas no hay nada continuo |
+| `synth("kick")` | `root` | cada nota lo lee al nacer y el instrumento se valida entero al cargar; para cambiar la nota, la del paso (`^`) |
+| `synth("kick")` | `phase` | es dónde empieza la onda de cada golpe y se fija con el bombo al cargar; para un golpe distinto, otro `kick{...}` en otra sección |
+| `synth("kick")` | `choke` | es el fundido del golpe que se corta y se fija con el bombo al cargar: no suena en el tiempo |
+| `synth("kick")` | `quality` | cambia cuántas cosas suenan, no cómo suenan: entra con el patrón al compás |
+| `synth("kick")` | `seed` | es la semilla del azar: entre dos semillas no hay nada continuo |
 | `sample` | `trim`, `normalize`, `fade_in`, `fade_out` | se aplica al cargar, en el hilo de control (el sample o el bucle se preparan una vez): no suena en el tiempo |
 | `mod (todos)` | `op`, `bipolar`, `bypass` | elige entre valores con nombre (o sí/no): no hay nada entre uno y otro que recorrer |
 | `mod {"ahdsr"}` | `curve_a`, `curve_d`, `curve_r` | es la forma de un tramo o una opción del dispositivo: se lee al nacer cada golpe |
@@ -3995,9 +4001,9 @@ track("lead", piano):melody("c _ e _  g _ e _  c+e+g _ _ _  . . b2 .")
 
 Devuelve: instrumento.
 
-Un instrumento sintetizado, sin sample: osciladores, filtro y envolventes. Se toca como un instrumento de sample (`track(nombre, synth(...))`, `:melody()`, `scale`, los pads del modo tocar y el MIDI de entrada): el pitch de cada paso son semitonos sobre su `root`. Los parámetros continuos admiten `ramp()` y `lfo()` (se mueven también dentro de una nota, sin clics) y los efectos de la pista van detrás. En sus pasos, dos sufijos más: `!` accent (la nota suena más fuerte y más abierta) y `/` slide (la nota llega ligada desde la anterior: se desliza hasta su altura en `glide` ms sin volver a disparar las envolventes; la anterior sigue sonando hasta que llega). En `melody` van detrás de la nota: `"c!"`, `"eb/"`, `"g!/"`. Hay dos tipos, los dos monofónicos: `"acid"`, el bajo del 303 (un oscilador de sierra o cuadrada, paso bajo de 4 polos con mucha resonancia; en él, el accent también abre el filtro), y `"sub"` (o `"subbass"`), un subgrave limpio para dar profundidad (un seno por un paso bajo suave que empieza cada nota en el cruce por cero y sigue su fase de una nota a la siguiente: sin golpes al arrancar ni clics entre notas; en él, el accent es un 40 % más fuerte). Y `"subharm"`, dos osciladores con dos subs cada uno que dividen la frecuencia y el compás (ver `subharm`), y `"sh101"`, un monosynth de bajo y lead (ver `sh101`).
+Un instrumento sintetizado, sin sample: osciladores, filtro y envolventes. Se toca como un instrumento de sample (`track(nombre, synth(...))`, `:melody()`, `scale`, los pads del modo tocar y el MIDI de entrada): el pitch de cada paso son semitonos sobre su `root`. Los parámetros continuos admiten `ramp()` y `lfo()` (se mueven también dentro de una nota, sin clics) y los efectos de la pista van detrás. En sus pasos, dos sufijos más: `!` accent (la nota suena más fuerte y más abierta) y `/` slide (la nota llega ligada desde la anterior: se desliza hasta su altura en `glide` ms sin volver a disparar las envolventes; la anterior sigue sonando hasta que llega). En `melody` van detrás de la nota: `"c!"`, `"eb/"`, `"g!/"`. Hay dos tipos, los dos monofónicos: `"acid"`, el bajo del 303 (un oscilador de sierra o cuadrada, paso bajo de 4 polos con mucha resonancia; en él, el accent también abre el filtro), y `"sub"` (o `"subbass"`), un subgrave limpio para dar profundidad (un seno por un paso bajo suave que empieza cada nota en el cruce por cero y sigue su fase de una nota a la siguiente: sin golpes al arrancar ni clics entre notas; en él, el accent es un 40 % más fuerte). Y `"subharm"`, dos osciladores con dos subs cada uno que dividen la frecuencia y el compás (ver `subharm`), `"sh101"`, un monosynth de bajo y lead (ver `sh101`), y `"kick"`, un bombo (ver `kick`).
 
-- `tipo`: `"acid"`, `"sub"`, `"subharm"` o `"sh101"`
+- `tipo`: `"acid"`, `"sub"`, `"subharm"`, `"sh101"` o `"kick"`
 - `opciones`: tabla con sus parámetros (ver abajo)
 
 | Tipo | Parámetro | Qué es | Por defecto | Valores |
@@ -4080,6 +4086,25 @@ Un instrumento sintetizado, sin sample: osciladores, filtro y envolventes. Se to
 |  | `sub_wave` | forma de onda del sub: cuadrada (con PolyBLEP en sus saltos), triangular, seno o el pulso estrecho al 25 % del SH-101 (con `sub_div = 4`, dos octavas abajo) | `"square"` | `"square"`, `"tri"`, `"sine"` o `"pulse25"` |
 |  | `sub_pan` | pan del sub, de potencia constante (en el centro suena igual en los dos lados) | `0` | -1–1 |
 |  | `sub_drive` | saturación suave de la suma del oscilador y el sub, antes del filtro (solo con el sub sonando) | `0` | 0–1 |
+| `"kick"` | `root` | la nota final del golpe con 0 semitonos (`melody` sin octava toca en la suya); un paso con pitch (`x^5`) la sube | `"G1"` | una nota (`"C1"`) o un número MIDI (0–127) |
+|  | `sweep` | frecuencia donde empieza el barrido de pitch de cada golpe, en Hz (de 150 a 400, un golpe con pegada; igual a la nota, sin barrido) | `240` | 20–2000 |
+|  | `sweep_t` | lo que tarda el barrido en llegar a la nota, en ms (corto, un golpe seco; largo, un «piuu») | `45` | 1–1000 |
+|  | `sweep_curve` | curva del barrido: 0 recta; 1, cae casi todo al principio (más pegada, menos «piuu») | `0.6` | 0–1 |
+|  | `decay` | lo que tarda el volumen en caer 60 dB tras la cola, en ms | `320` | 10–5000 |
+|  | `tail` | lo que se sostiene el volumen entero antes del decay, en ms (un bombo largo de sub); soltar la tecla en vivo la acaba | `0` | 0–5000 |
+|  | `click` | nivel del click del ataque (ruido filtrado muy corto) | `0.3` | 0–1 |
+|  | `click_t` | lo que dura el click, en ms | `3` | 1–8 |
+|  | `click_tone` | centro del paso banda del click, en Hz (grave, un «toc»; agudo, un «tic») | `3500` | 200–16000 |
+|  | `body` | mezcla del seno con una triangular en fase: más cuerpo (armónicos impares) sin perder el arranque en el cero | `0` | 0–1 |
+|  | `drive` | saturación (tanh) del golpe y el click; con `quality = 2`, al doble de la frecuencia | `0.2` | 0–1 |
+|  | `cutoff` | corte del paso bajo (12 dB/oct, sin resonancia) tras la saturación, en Hz (20000: abierto) | `20000` | 20–20000 |
+|  | `level` | nivel de salida del bombo | `1` | 0–1 |
+|  | `pan` | pan del bombo (potencia constante) | `0` | -1–1 |
+|  | `glide` | lo que tarda un golpe ligado (`/`) en llegar a su nota, en ms | `60` | 0–1000 |
+|  | `phase` | fase en que empieza cada golpe, en grados (0, el cruce por cero subiendo: sin clic; 90, el pico: un golpe más seco con algo de clic) | `0` | 0–360 |
+|  | `choke` | el fundido del golpe que suena cuando llega otro, en ms (corto, sin clic) | `1.5` | 0.5–20 |
+|  | `quality` | sobremuestreo del oscilador, el click y la saturación: 2 al doble (pliega menos con mucho `drive`), 1 a la frecuencia del motor (más barato) | `2` | 1–2 |
+|  | `seed` | semilla del ruido del click (cada golpe usa la misma); sin ella, una sacada del nombre de la pista | `del nombre` | entero de 0 en adelante |
 
 ```lua
 bpm(130)
@@ -4133,6 +4158,20 @@ local bass = sh101{
   glide = 80, glide_mode = "auto",
 }
 track("bass", bass):melody("c . c c/  eb . c . g1 . bb1 c/  . c eb f")
+```
+
+### `kick{ opciones }`
+
+Devuelve: instrumento.
+
+Bombo sintetizado, mono y barato: un seno con barrido de pitch, click, saturación y paso bajo. Lo mismo que `synth("kick", { ... })`. Un seno (con algo de triangular, `body`) cuya frecuencia cae de `sweep` Hz a la nota en `sweep_t` ms (con la curva `sweep_curve`): es lo que da el golpe; la nota es `root` (G1, 49 Hz, por defecto) o la del paso. El volumen sube en 0,3 ms, se sostiene `tail` ms y cae 60 dB en `decay` ms. Encima, un click de ruido filtrado (`click`, `click_t`, `click_tone`). Después, la saturación (`drive`; con `quality = 2`, por defecto, al doble: pliega menos), un paso alto fijo de 20 Hz contra la continua, un paso bajo (`cutoff`), `level` y `pan`. Cada golpe empieza en la misma fase (`phase`, en grados: 0 es el cruce por cero, sin clic) y corta el anterior con un fundido de `choke` ms, así todos los golpes iguales suenan igual. Suena entero aunque el paso sea corto. Por paso, `!` (accent, un 40 % más fuerte), `/` (se liga al anterior: la nota se desliza en `glide` ms sin volver a golpear), la velocidad (`@`) y, entre llaves, lo que cambia ese golpe: `{decay=...}`, `{sweep=...}`, `{sweep_t=...}`, `{tail=...}`, `{click=...}` y `{cutoff=...}` o `{lp=...}` (su paso bajo).
+
+- `opciones`: tabla con sus parámetros (ver abajo)
+
+```lua
+bpm(128)
+local bd = kick{ root = "C1", sweep = 250, sweep_t = 40, decay = 320, click = 0.3, drive = 0.4 }
+track("bombo", bd):steps("x . . .  x . . .  x . . .  x . . x{decay=120}")
 ```
 
 ### `sample:slice(n | cortes [, opciones])`

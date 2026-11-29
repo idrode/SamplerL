@@ -1376,7 +1376,7 @@ mod tests {
     #[test]
     fn synth_offers_its_types_parameters_and_values() {
         let c = at(&format!("{SONG}local b = synth(\"|")).unwrap();
-        assert_eq!(labels(&c), ["acid", "sub", "subharm", "sh101"]);
+        assert_eq!(labels(&c), ["acid", "sub", "subharm", "sh101", "kick"]);
         let c = at(&format!("{SONG}local b = synth(\"sub\", {{ wave = \"|")).unwrap();
         assert_eq!(labels(&c), ["sine", "triangle"]);
         let c = at(&format!("{SONG}local b = synth(\"acid\", {{ c|")).unwrap();
@@ -1393,6 +1393,20 @@ mod tests {
         assert_eq!(h.signature, "synth(\"acid\", { ... })");
         assert!(
             h.description.starts_with("res: resonancia"),
+            "{}",
+            h.description
+        );
+    }
+
+    #[test]
+    fn kick_offers_its_parameters() {
+        let c = at(&format!("{SONG}local b = kick{{ sweep_|")).unwrap();
+        assert_eq!(labels(&c), ["sweep_t", "sweep_curve"]);
+        let c = at(&format!("{SONG}local b = synth(\"kick\", {{ click_|")).unwrap();
+        assert_eq!(labels(&c), ["click_t", "click_tone"]);
+        let h = help(&format!("{SONG}local b = kick{{ choke = 1.|5 }}")).unwrap();
+        assert!(
+            h.description.starts_with("choke: el fundido"),
             "{}",
             h.description
         );

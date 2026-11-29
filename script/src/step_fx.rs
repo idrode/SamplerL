@@ -5,7 +5,7 @@
 //! paso, `200>4000:4` cuatro pasos) si el parámetro admite curvas.
 
 use engine::notation::{FxValue, StepBraces, WrittenFx};
-use engine::synth::SubNote;
+use engine::synth::{KickNote, SubNote};
 use engine::{Automation, Curve, HitShape, SliceFx};
 
 use crate::api;
@@ -79,6 +79,14 @@ pub fn resolve(written: &[WrittenFx]) -> Result<StepBraces, String> {
             std::iter::once(w.name.as_str()).chain(w.params.iter().map(|(k, _)| k.as_str()))
         })
     };
+    // Las del bombo, por su nombre (`{cutoff=800}`; en `{lp,cutoff=900}`,
+    // `cutoff` es del filtro).
+    if written
+        .iter()
+        .any(|w| api::KICK_STEP_KEYS.contains(&w.name.as_str()))
+    {
+        return kick_note(written).map(StepBraces::Kick);
+    }
     let is_sub = |k: &str| api::SUB_BLOCK_PARAMS.iter().any(|p| p.name == k);
     if keys().all(is_sub) {
         return sub_note(written).map(StepBraces::Sub);
@@ -263,6 +271,71 @@ pub fn sub_note(written: &[WrittenFx]) -> Result<SubNote, String> {
     }
     sub.validate().map_err(|e| format!("{{sub}}: {e}"))?;
     Ok(sub)
+}
+
+/// Lo que cambia del golpe de un bombo (`{decay=120,sweep=400}`, y
+/// `{lp=800}` como su `cutoff`), con los rangos del motor.
+pub fn kick_note(written: &[WrittenFx]) -> Result<KickNote, String> {
+    let mut kick = KickNote::default();
+    let mut seen: Vec<&str> = Vec::new();
+    for w in written {
+        // `{lp=800}` junto a las del bombo: su paso bajo.
+        let lowpass = api::effect(&w.name).is_some_and(|e| e.name == "lowpass");
+        if lowpass && !w.params.is_empty() {
+            return Err(format!(
+                "{{{}}}: en un bombo, {{lp=...}} es su paso bajo, sin q ni otros parámetros",
+                w.name
+            ));
+        }
+        let values = w
+            .main
+            .iter()
+            .map(|v| (if lowpass { "cutoff" } else { w.name.as_str() }, v))
+            .chain(w.params.iter().map(|(k, v)| (k.as_str(), v)));
+        if w.main.is_none() {
+            return Err(format!("{{{}}}: falta el valor ({}=...)", w.name, w.name));
+        }
+        for (key, value) in values {
+            let who = format!("{{{key}}}");
+            if !api::KICK_STEP_KEYS.contains(&key) {
+                return Err(format!(
+                    "{who}: el golpe de un bombo va en sus propias llaves, sin efectos (admite: {}, y lp)",
+                    api::KICK_STEP_KEYS.join(", ")
+                ));
+            }
+            if seen.contains(&key) {
+                return Err(format!("{who}: {key} repetido"));
+            }
+            seen.push(key);
+            let n = match value {
+                FxValue::Number(n) => *n,
+                FxValue::Ramp { .. } => {
+                    return Err(format!(
+                        "{who}: {key} no admite rampas: cada golpe lo lee al nacer"
+                    ));
+                }
+                FxValue::Word(w) => return Err(format!("{who}: {key} es un número, no \"{w}\"")),
+                FxValue::Fraction(a, b) => {
+                    return Err(format!("{who}: {key} es un número, no {a}/{b}"));
+                }
+            };
+            let p = engine::synth::kick::param(key).expect("cada clave del paso es del bombo");
+            if !(p.min..=p.max).contains(&n) {
+                return Err(format!("{who}: {key} va de {} a {}", p.min, p.max));
+            }
+            let slot = match key {
+                "sweep" => &mut kick.sweep,
+                "sweep_t" => &mut kick.sweep_t,
+                "decay" => &mut kick.decay,
+                "tail" => &mut kick.tail,
+                "click" => &mut kick.click,
+                _ => &mut kick.cutoff,
+            };
+            *slot = Some(n);
+        }
+    }
+    kick.validate().map_err(|e| format!("{{kick}}: {e}"))?;
+    Ok(kick)
 }
 
 /// La forma de onda del sub por su nombre (`tri` o `triangle`).

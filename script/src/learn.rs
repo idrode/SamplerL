@@ -194,9 +194,9 @@ pub fn learnable(song: &Song) -> Vec<Learnable> {
                     });
                 }
             }
-            if track.instrument.and_then(|i| i.synth).is_some() {
-                for p in engine::synth::PARAMS.iter() {
-                    if smooth_synth(p.name) {
+            if let Some(synth) = track.instrument.and_then(|i| i.synth) {
+                for (index, p) in engine::synth::PARAMS.iter().enumerate() {
+                    if smooth_synth(p.name) && synth_has(&synth.patch, index) {
                         out.push(Learnable {
                             track: track.name.clone(),
                             param: format!("synth.{}", p.name),
@@ -273,6 +273,20 @@ fn smooth_fx(fx: &Fx, param: &str) -> bool {
 }
 
 /// Lo mismo para un parámetro del sintetizador (en cualquiera de ellos).
+/// El parámetro del núcleo número `index` es de este sintetizador: los del
+/// bombo (desde [`engine::synth::SWEEP`]) solo en un bombo, y en un bombo
+/// solo los suyos (si no, `synth.decay` de un acid movería el del bombo).
+fn synth_has(patch: &engine::synth::Patch, index: usize) -> bool {
+    use engine::synth::preset::Target;
+    if patch.kick.is_some() {
+        engine::synth::kick::PARAMS
+            .iter()
+            .any(|p| p.target == Target::Param(index))
+    } else {
+        index < engine::synth::SWEEP
+    }
+}
+
 fn smooth_synth(param: &str) -> bool {
     api::SYNTHS.iter().any(|s| {
         s.params
@@ -359,6 +373,9 @@ pub(crate) fn target(
     if let Some(name) = l.param.strip_prefix("synth.") {
         let synth = track.instrument.and_then(|i| i.synth)?;
         let p = engine::synth::PARAMS.iter().position(|p| p.name == name)?;
+        if !synth_has(&synth.patch, p) {
+            return None;
+        }
         return Some((
             KnobTarget::Synth {
                 track: slot,

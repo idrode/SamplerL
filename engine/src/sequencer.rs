@@ -18,7 +18,7 @@ use crate::instrument::Instrument;
 use crate::sample::Sample;
 use crate::slice::Slices;
 use crate::slice_fx::SliceFx;
-use crate::synth::{Patch, SubNote, SynthCurves};
+use crate::synth::{KickNote, Patch, SubNote, SynthCurves};
 
 /// Pasos por compás (semicorcheas en 4/4) y longitud por defecto de un
 /// patrón.
@@ -88,6 +88,8 @@ pub struct Step {
     /// Lo que cambia del sub de su nota (`1{sub=0.5,sub_div=3}`; solo en
     /// un sintetizador).
     pub sub: Option<SubNote>,
+    /// Lo que cambia de su golpe en un bombo (`x{decay=120}`).
+    pub kick: Option<KickNote>,
     /// Lo que cambia de la forma de su corte (`3{dur=1/8,fit=loop}`).
     pub hit: HitShape,
     /// Su mod set (`3{mod=pluck}`): el índice en la tabla del motor; manda
@@ -112,6 +114,7 @@ impl Step {
             accent: false,
             slide: false,
             sub: None,
+            kick: None,
             hit: HitShape {
                 dur: None,
                 fit: None,
@@ -250,6 +253,8 @@ pub(crate) struct Trigger {
     pub accent: bool,
     pub slide: bool,
     pub sub: Option<SubNote>,
+    /// Lo que el paso cambia del golpe de un bombo.
+    pub kick: Option<KickNote>,
     /// Lo que el paso cambia de la forma de su corte.
     pub hit: HitShape,
     /// Suena de un buffer precalculado (`warp`, `smear`): su índice en
@@ -1081,6 +1086,9 @@ fn resolve_bar(
         if let Some(sub) = &step.sub {
             sub.validate().map_err(invalid)?;
         }
+        if let Some(kick) = &step.kick {
+            kick.validate().map_err(invalid)?;
+        }
         let shape = SliceShape::DEFAULT.with_hit(&step.hit);
         shape.validate().map_err(invalid)?;
         check_bend(&shape, step.keep).map_err(invalid)?;
@@ -1126,6 +1134,7 @@ fn resolve_bar(
             accent: step.accent,
             slide: step.slide,
             sub: step.sub,
+            kick: step.kick,
             hit: step.hit,
             variant: None,
             modset: step.modset,

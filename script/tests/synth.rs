@@ -229,7 +229,7 @@ fn errors_say_the_line() {
     let cases = [
         (
             "synth(\"moog\")",
-            "no hay ese sintetizador (hay: acid, sub, subharm, sh101)",
+            "no hay ese sintetizador (hay: acid, sub, subharm, sh101, kick)",
         ),
         (
             "synth(\"acid\", { cutof = 300 })",

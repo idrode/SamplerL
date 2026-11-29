@@ -239,6 +239,9 @@ const AT_LOAD: &str = "se aplica al cargar, en el hilo de control (el sample o e
 const STRUCTURE: &str =
     "cambia cuántas cosas suenan, no cómo suenan: entra con el patrón al compás";
 const SEED: &str = "es la semilla del azar: entre dos semillas no hay nada continuo";
+const KICK_PHASE: &str = "es dónde empieza la onda de cada golpe y se fija con el bombo al cargar; para un golpe distinto, otro `kick{...}` en otra sección";
+const KICK_CHOKE: &str =
+    "es el fundido del golpe que se corta y se fija con el bombo al cargar: no suena en el tiempo";
 const INSTRUMENT: &str = "cada nota lo lee al nacer y el instrumento se valida entero al cargar; para cambiar la nota, la del paso (`^`)";
 const SUB_DIVIDER: &str =
     "es un divisor entero: entre dividir por 2 y por 3 no hay nada que recorrer";
@@ -1757,11 +1760,12 @@ pub const FUNCTIONS: &[Function] = &[
               la siguiente: sin golpes al arrancar ni clics entre notas; en él, el \
               accent es un 40 % más fuerte). Y `\"subharm\"`, dos osciladores con dos \
               subs cada uno que dividen la frecuencia y el compás (ver `subharm`), \
-              y `\"sh101\"`, un monosynth de bajo y lead (ver `sh101`).",
+              `\"sh101\"`, un monosynth de bajo y lead (ver `sh101`), y `\"kick\"`, \
+              un bombo (ver `kick`).",
         params: &[
             Param {
                 name: "tipo",
-                description: "`\"acid\"`, `\"sub\"`, `\"subharm\"` o `\"sh101\"`",
+                description: "`\"acid\"`, `\"sub\"`, `\"subharm\"`, `\"sh101\"` o `\"kick\"`",
             },
             Param {
                 name: "opciones",
@@ -1848,6 +1852,40 @@ pub const FUNCTIONS: &[Function] = &[
              glide = 80, glide_mode = \"auto\",\n\
              }\n\
              track(\"bass\", bass):melody(\"c . c c/  eb . c . g1 . bb1 c/  . c eb f\")\n",
+        ),
+    },
+    Function {
+        name: "kick",
+        receiver: Receiver::Global,
+        signature: "kick{ opciones }",
+        returns: Some(Receiver::Instrument),
+        summary: "Bombo sintetizado, mono y barato: un seno con barrido de pitch, click, saturación y paso bajo.",
+        doc: "Lo mismo que `synth(\"kick\", { ... })`. Un seno (con algo de \
+              triangular, `body`) cuya frecuencia cae de `sweep` Hz a la nota en \
+              `sweep_t` ms (con la curva `sweep_curve`): es lo que da el golpe; la \
+              nota es `root` (G1, 49 Hz, por defecto) o la del paso. El volumen sube \
+              en 0,3 ms, se sostiene `tail` ms y cae 60 dB en `decay` ms. Encima, un \
+              click de ruido filtrado (`click`, `click_t`, `click_tone`). Después, \
+              la saturación (`drive`; con `quality = 2`, por defecto, al doble: \
+              pliega menos), un paso alto fijo de 20 Hz contra la continua, un paso \
+              bajo (`cutoff`), `level` y `pan`. Cada golpe empieza en la misma fase \
+              (`phase`, en grados: 0 es el cruce por cero, sin clic) y corta el \
+              anterior con un fundido de `choke` ms, así todos los golpes iguales \
+              suenan igual. Suena entero aunque el paso sea corto. Por paso, `!` \
+              (accent, un 40 % más fuerte), `/` (se liga al anterior: la nota se \
+              desliza en `glide` ms sin volver a golpear), la velocidad (`@`) y, \
+              entre llaves, lo que cambia ese golpe: `{decay=...}`, `{sweep=...}`, \
+              `{sweep_t=...}`, `{tail=...}`, `{click=...}` y `{cutoff=...}` o \
+              `{lp=...}` (su paso bajo).",
+        params: &[Param {
+            name: "opciones",
+            description: "tabla con sus parámetros (ver abajo)",
+        }],
+        template: "kick{ sweep = ${250}, sweep_t = ${40}, decay = ${320}, click = ${0.3}, drive = ${0.4} }",
+        example: Some(
+            "bpm(128)\n\
+             local bd = kick{ root = \"C1\", sweep = 250, sweep_t = 40, decay = 320, click = 0.3, drive = 0.4 }\n\
+             track(\"bombo\", bd):steps(\"x . . .  x . . .  x . . .  x . . x{decay=120}\")\n",
         ),
     },
     Function {
@@ -3996,6 +4034,11 @@ pub const SLICE_PARAMS: &[FxParam] = &[
     },
 ];
 
+/// Las claves de un bombo (de [`KICK_PARAMS`]) que también valen en las
+/// llaves de un paso (`x{decay=120,sweep=400}`): mandan sobre las del
+/// bombo (y sus curvas) en ese golpe. `{lp=800}` es su `cutoff`.
+pub const KICK_STEP_KEYS: &[&str] = &["sweep", "sweep_t", "decay", "tail", "click", "cutoff"];
+
 /// Las claves de la forma de un corte (de [`SLICE_PARAMS`]) que también
 /// valen en las llaves de un paso (`3{dur=1/8,fit=loop}`): mandan sobre
 /// las del corte en ese golpe.
@@ -4848,6 +4891,183 @@ const SH101_OWN: [FxParam; 28] = [
     },
 ];
 
+/// Parámetros de `kick{ ... }` (los rangos y los valores por defecto de
+/// los numéricos son los de `engine::synth::kick::PARAMS`; un test lo
+/// comprueba).
+pub const KICK_PARAMS: &[FxParam] = &[
+    FxParam {
+        name: "root",
+        description: "la nota final del golpe con 0 semitonos (`melody` sin octava toca en la suya); un paso con pitch (`x^5`) la sube",
+        default: Some("\"G1\""),
+        valid: "una nota (`\"C1\"`) o un número MIDI (0–127)",
+        values: &[],
+        template: "root = \"${C1}\"",
+        automate: Auto::No(INSTRUMENT),
+    },
+    FxParam {
+        name: "sweep",
+        description: "frecuencia donde empieza el barrido de pitch de cada golpe, en Hz (de 150 a 400, un golpe con pegada; igual a la nota, sin barrido)",
+        default: Some("240"),
+        valid: "20–2000",
+        values: &[],
+        template: "sweep = ${250}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "sweep_t",
+        description: "lo que tarda el barrido en llegar a la nota, en ms (corto, un golpe seco; largo, un «piuu»)",
+        default: Some("45"),
+        valid: "1–1000",
+        values: &[],
+        template: "sweep_t = ${40}",
+        automate: Auto::PerHit,
+    },
+    FxParam {
+        name: "sweep_curve",
+        description: "curva del barrido: 0 recta; 1, cae casi todo al principio (más pegada, menos «piuu»)",
+        default: Some("0.6"),
+        valid: "0–1",
+        values: &[],
+        template: "sweep_curve = ${0.6}",
+        automate: Auto::PerHit,
+    },
+    FxParam {
+        name: "decay",
+        description: "lo que tarda el volumen en caer 60 dB tras la cola, en ms",
+        default: Some("320"),
+        valid: "10–5000",
+        values: &[],
+        template: "decay = ${320}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "tail",
+        description: "lo que se sostiene el volumen entero antes del decay, en ms (un bombo largo de sub); soltar la tecla en vivo la acaba",
+        default: Some("0"),
+        valid: "0–5000",
+        values: &[],
+        template: "tail = ${100}",
+        automate: Auto::PerHit,
+    },
+    FxParam {
+        name: "click",
+        description: "nivel del click del ataque (ruido filtrado muy corto)",
+        default: Some("0.3"),
+        valid: "0–1",
+        values: &[],
+        template: "click = ${0.5}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "click_t",
+        description: "lo que dura el click, en ms",
+        default: Some("3"),
+        valid: "1–8",
+        values: &[],
+        template: "click_t = ${3}",
+        automate: Auto::PerHit,
+    },
+    FxParam {
+        name: "click_tone",
+        description: "centro del paso banda del click, en Hz (grave, un «toc»; agudo, un «tic»)",
+        default: Some("3500"),
+        valid: "200–16000",
+        values: &[],
+        template: "click_tone = ${3500}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "body",
+        description: "mezcla del seno con una triangular en fase: más cuerpo (armónicos impares) sin perder el arranque en el cero",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "body = ${0.3}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "drive",
+        description: "saturación (tanh) del golpe y el click; con `quality = 2`, al doble de la frecuencia",
+        default: Some("0.2"),
+        valid: "0–1",
+        values: &[],
+        template: "drive = ${0.4}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "cutoff",
+        description: "corte del paso bajo (12 dB/oct, sin resonancia) tras la saturación, en Hz (20000: abierto)",
+        default: Some("20000"),
+        valid: "20–20000",
+        values: &[],
+        template: "cutoff = ${4000}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "level",
+        description: "nivel de salida del bombo",
+        default: Some("1"),
+        valid: "0–1",
+        values: &[],
+        template: "level = ${0.8}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "pan",
+        description: "pan del bombo (potencia constante)",
+        default: Some("0"),
+        valid: "-1–1",
+        values: &[],
+        template: "pan = ${0}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "glide",
+        description: "lo que tarda un golpe ligado (`/`) en llegar a su nota, en ms",
+        default: Some("60"),
+        valid: "0–1000",
+        values: &[],
+        template: "glide = ${60}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "phase",
+        description: "fase en que empieza cada golpe, en grados (0, el cruce por cero subiendo: sin clic; 90, el pico: un golpe más seco con algo de clic)",
+        default: Some("0"),
+        valid: "0–360",
+        values: &[],
+        template: "phase = ${0}",
+        automate: Auto::No(KICK_PHASE),
+    },
+    FxParam {
+        name: "choke",
+        description: "el fundido del golpe que suena cuando llega otro, en ms (corto, sin clic)",
+        default: Some("1.5"),
+        valid: "0.5–20",
+        values: &[],
+        template: "choke = ${1.5}",
+        automate: Auto::No(KICK_CHOKE),
+    },
+    FxParam {
+        name: "quality",
+        description: "sobremuestreo del oscilador, el click y la saturación: 2 al doble (pliega menos con mucho `drive`), 1 a la frecuencia del motor (más barato)",
+        default: Some("2"),
+        valid: "1–2",
+        values: &[],
+        template: "quality = ${1}",
+        automate: Auto::No(STRUCTURE),
+    },
+    FxParam {
+        name: "seed",
+        description: "semilla del ruido del click (cada golpe usa la misma); sin ella, una sacada del nombre de la pista",
+        default: Some("del nombre"),
+        valid: "entero de 0 en adelante",
+        values: &[],
+        template: "seed = ${1}",
+        automate: Auto::No(SEED),
+    },
+];
+
 /// Los tipos de `synth(tipo, { ... })`, como efectos (para el
 /// autocompletado, la ayuda y la guía).
 pub const SYNTHS: &[Effect] = &[
@@ -4878,6 +5098,13 @@ pub const SYNTHS: &[Effect] = &[
         summary: "Monosynth de bajo y lead como el SH-101: sierra y pulso, sub, ruido, ladder que autooscila, una envolvente, LFO y portamento.",
         params: SH101_PARAMS,
         template: "{ saw = ${0.8}, pulse = ${0.3}, cutoff = ${600}, res = ${0.7} }",
+    },
+    Effect {
+        name: "kick",
+        aliases: &[],
+        summary: "Bombo: un seno con barrido de pitch, click de ruido, saturación y paso bajo, mono con choke.",
+        params: KICK_PARAMS,
+        template: "{ sweep = ${250}, sweep_t = ${40}, decay = ${320}, click = ${0.3} }",
     },
 ];
 
@@ -6015,7 +6242,7 @@ pub const LUA_STRING_METHODS: &[&str] = &[
 /// la tiene. La de `fx("efecto", { ... })` (y `cortes:fx(cuál, "efecto",
 /// { ... })`), `bus("delay", { ... })`, `cortes:set([i,] { ... })`,
 /// `sample(ruta, { ... })`, `slice`/`slice_grid`, `instrument`,
-/// `synth("tipo", { ... })`, `subharm{}`, `sh101{}`, `grains`/`freeze`,
+/// `synth("tipo", { ... })`, `subharm{}`, `sh101{}`, `kick{}`, `grains`/`freeze`,
 /// `auto`/`lane` y las visualizaciones. La usan el autocompletado, la ayuda
 /// y el linter del editor.
 pub fn call_table(name: &str, arg: usize, strings: &[Option<&str>]) -> Option<&'static Effect> {
@@ -6031,6 +6258,7 @@ pub fn call_table(name: &str, arg: usize, strings: &[Option<&str>]) -> Option<&'
         ("synth", 1) => synth(string(0)?),
         ("subharm", 0) => synth("subharm"),
         ("sh101", 0) => synth("sh101"),
+        ("kick", 0) => synth("kick"),
         ("grains", 0) | ("freeze", 1) => Some(&GRAINS_TABLE),
         ("auto", 2) | ("lane", 1) => Some(&LANE_TABLE),
         ("punchcard" | "pianoroll" | "scope" | "spectrum" | "pitchwheel" | "spiral", 0) => {

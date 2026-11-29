@@ -38,7 +38,7 @@ use std::fmt;
 
 use crate::sequencer::{MAX_CHORD, MAX_STEPS, STEPS, Step};
 use crate::slice_fx::SliceFx;
-use crate::synth::SubNote;
+use crate::synth::{KickNote, SubNote};
 
 /// Un efecto escrito en un paso (`{lp=800,q=4}`), tal como se escribió.
 #[derive(Debug, Clone, PartialEq)]
@@ -77,6 +77,8 @@ pub enum FxValue {
 pub enum StepBraces {
     Fx(SliceFx),
     Sub(SubNote),
+    /// Lo que cambia del golpe de un bombo (`{decay=120,sweep=400}`).
+    Kick(KickNote),
     /// Lo que cambia de la forma del corte (`{dur=1/8,fit=loop}`) y,
     /// si hay, los efectos de las demás llaves.
     Hit {
@@ -93,6 +95,7 @@ fn apply_braces(step: &mut Step, braces: StepBraces) {
     match braces {
         StepBraces::Fx(chain) => step.fx = Some(chain),
         StepBraces::Sub(sub) => step.sub = Some(sub),
+        StepBraces::Kick(kick) => step.kick = Some(kick),
         StepBraces::Hit { fx, hit } => {
             step.fx = fx;
             step.hit = hit;

@@ -463,7 +463,11 @@ pub struct SynthDef {
 enum Plays {
     Slices,
     Instrument,
-    Synth { mono: bool, layers: bool },
+    Synth {
+        mono: bool,
+        layers: bool,
+        kick: bool,
+    },
 }
 
 impl Plays {
@@ -474,6 +478,7 @@ impl Plays {
             Some(InstrumentDef { synth: Some(s), .. }) => Plays::Synth {
                 mono: s.patch.mono,
                 layers: s.patch.layers.is_some(),
+                kick: s.patch.kick.is_some(),
             },
         }
     }
@@ -2509,6 +2514,21 @@ impl ScriptHost {
                 g(lua, "sh101")?;
                 let def = synth_options(lua, "sh101", options.as_ref())?;
                 let site = note_synth(lua, &st, "sh101", None, options.as_ref());
+                Ok(SynthHandle {
+                    def,
+                    sample_rate: rate,
+                    site,
+                })
+            })?,
+        )?;
+        let g = guard.clone();
+        let st = state.clone();
+        globals.set(
+            "kick",
+            lua.create_function(move |lua, options: Option<Table>| {
+                g(lua, "kick")?;
+                let def = synth_options(lua, "kick", options.as_ref())?;
+                let site = note_synth(lua, &st, "kick", None, options.as_ref());
                 Ok(SynthHandle {
                     def,
                     sample_rate: rate,
@@ -6891,7 +6911,7 @@ fn checked_steps(
     let names = mod_names(lua);
     let resolve =
         |written: &[engine::notation::WrittenFx]| step_fx::resolve_with_mods(written, &names);
-    let steps = parse_pattern_with(text, length, labels, Some(&resolve)).map_err(|e| {
+    let mut steps = parse_pattern_with(text, length, labels, Some(&resolve)).map_err(|e| {
         // Una etiqueta del proyecto de otro `slice(n)`: decirlo.
         let hint = split_label(&e.token)
             .and_then(|(name, _)| stale.labels.iter().find(|(n, _)| n == name))
@@ -6904,6 +6924,28 @@ fn checked_steps(
             });
         fail(lua, format!("steps: {e}{hint}"))
     })?;
+    if matches!(plays, Plays::Synth { kick: true, .. }) {
+        // En un bombo, `{lp=800}` es su paso bajo en ese golpe.
+        for step in steps.iter_mut().flatten() {
+            if let Some(chain) = step.fx.take() {
+                let cutoff = kick_lowpass(&chain).ok_or_else(|| {
+                    fail(
+                        lua,
+                        format!(
+                            "steps: \"{track}\" es un bombo: en sus llaves van {} o {{lp=...}} \
+                             (su paso bajo, sin q ni rampa); los demás efectos, en la pista (:fx)",
+                            api::KICK_STEP_KEYS
+                                .iter()
+                                .map(|k| format!("{{{k}=...}}"))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                    )
+                })?;
+                step.kick.get_or_insert_default().cutoff = Some(cutoff);
+            }
+        }
+    }
     for step in steps.iter().flatten() {
         if step.slice >= slices {
             return Err(fail(
@@ -6951,6 +6993,21 @@ fn checked_steps(
                 ),
             ));
         }
+        if step.kick.is_some() && !matches!(plays, Plays::Synth { kick: true, .. }) {
+            return Err(fail(
+                lua,
+                format!(
+                    "steps: {{{}=...}} es del bombo (\"{track}\" no lo es); usa kick{{...}}",
+                    api::KICK_STEP_KEYS.join(",")
+                ),
+            ));
+        }
+        if matches!(plays, Plays::Synth { kick: true, .. }) && step.sub.is_some() {
+            return Err(fail(
+                lua,
+                format!("steps: \"{track}\" es un bombo: no tiene bloque sub ({{sub=...}})"),
+            ));
+        }
         if matches!(plays, Plays::Synth { layers: true, .. }) && step.sub.is_some() {
             return Err(fail(
                 lua,
@@ -6983,6 +7040,24 @@ fn checked_steps(
         }
     }
     Ok(steps)
+}
+
+/// El corte de una cadena de efectos de un paso que es solo un paso bajo
+/// fijo con su q de siempre (`{lp=800}`): el paso bajo de ese golpe en un
+/// bombo.
+fn kick_lowpass(chain: &engine::SliceFx) -> Option<f32> {
+    let mut effects = chain.effects();
+    let (Some(engine::Fx::Filter { kind, cutoff_hz, q }), None) = (effects.next(), effects.next())
+    else {
+        return None;
+    };
+    let engine::Fx::Filter { q: default_q, .. } = engine::Fx::lowpass(1000.0) else {
+        unreachable!("un paso bajo es un filtro");
+    };
+    let plain = *kind == engine::FilterKind::LowPass
+        && *q == default_q
+        && chain.automations().next().is_none();
+    plain.then_some(*cutoff_hz)
 }
 
 /// Mismos rangos que valida el motor, pero con la línea del script.

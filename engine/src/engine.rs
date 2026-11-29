@@ -3300,6 +3300,7 @@ impl Engine {
                     key: Some(key),
                     sub: Default::default(),
                     modu,
+                    kick: Default::default(),
                 };
                 let born = t.synth.note_on(&patch, ev);
                 if let Some(expr) = expr
@@ -3849,6 +3850,7 @@ impl Engine {
                 key: None,
                 sub: hit.sub.unwrap_or_default(),
                 modu,
+                kick: hit.kick.unwrap_or_default(),
             };
             self.make_room_for_synth(t, &patch);
             let born = self.tracks[t].synth.note_on(&patch, ev);

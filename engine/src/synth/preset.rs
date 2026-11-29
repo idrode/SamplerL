@@ -268,11 +268,12 @@ pub(crate) const fn with_sub_block<const A: usize, const C: usize>(
 }
 
 /// Los instrumentos sintetizados.
-pub const PRESETS: [&Preset; 4] = [
+pub const PRESETS: [&Preset; 5] = [
     &super::acid::PRESET,
     &super::sub::PRESET,
     &super::subharm::PRESET,
     &super::sh101::PRESET,
+    &super::kick::PRESET,
 ];
 
 /// El preset que se llama `name`.

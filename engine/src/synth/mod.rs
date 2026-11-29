@@ -812,6 +812,43 @@ impl Kick {
     }
 }
 
+/// Lo que un paso cambia de su golpe en un bombo (`x{decay=120,sweep=400}`):
+/// cada cosa que se da manda sobre la del patch (y su curva) en ese golpe.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct KickNote {
+    pub sweep: Option<f32>,
+    pub sweep_t: Option<f32>,
+    pub decay: Option<f32>,
+    pub tail: Option<f32>,
+    pub click: Option<f32>,
+    pub cutoff: Option<f32>,
+}
+
+impl KickNote {
+    /// Los campos con el parámetro del núcleo de cada uno.
+    pub fn fields(&self) -> [(usize, Option<f32>); 6] {
+        [
+            (SWEEP, self.sweep),
+            (SWEEP_TIME, self.sweep_t),
+            (KICK_DECAY, self.decay),
+            (TAIL, self.tail),
+            (CLICK, self.click),
+            (CUTOFF, self.cutoff),
+        ]
+    }
+
+    /// Comprueba los rangos (los de sus parámetros).
+    pub fn validate(&self) -> Result<(), &'static str> {
+        for (k, value) in self.fields() {
+            let p = &PARAMS[k];
+            if value.is_some_and(|v| !(p.min..=p.max).contains(&v)) {
+                return Err("lo que el paso cambia del bombo está fuera de rango");
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Rango del fundido del choke del bombo (ms)./// Rango del fundido del choke del bombo (ms).
 pub const KICK_CHOKE_MS: (f32, f32) = (0.5, 20.0);
 /// Ataque del bombo (ms): lo justo para que un golpe que no empieza en el
@@ -1150,6 +1187,8 @@ pub struct NoteEvent {
     /// Su modulación por golpe (ver [`crate::modulation`]): empieza con la
     /// nota; ligada (legato), sigue la de la nota que ya sonaba.
     pub modu: Option<crate::modulation::ModVoice>,
+    /// Lo que el paso cambia del golpe (solo en un bombo).
+    pub kick: KickNote,
 }
 
 impl NoteEvent {
@@ -1163,6 +1202,7 @@ impl NoteEvent {
             key: None,
             sub: SubNote::default(),
             modu: None,
+            kick: KickNote::default(),
         }
     }
 }
@@ -1263,6 +1303,8 @@ struct Voice {
     kick_curve: f32,
     kick_hold: u32,
     kick_click: f32,
+    /// Lo que su paso cambia del golpe.
+    kick_note: KickNote,
 }
 
 impl Default for Voice {
@@ -1322,6 +1364,7 @@ impl Default for Voice {
             kick_curve: 0.0,
             kick_hold: 0,
             kick_click: 1.0,
+            kick_note: KickNote::default(),
         }
     }
 }
@@ -2103,12 +2146,33 @@ impl Voice {
         let frames = out.len() / 2;
         let step = 1.0 / frames as f32;
         let sr = b.sample_rate;
+        // Lo que el paso cambia del golpe manda sobre el patch y sus curvas.
+        let note = self.kick_note;
+        let (mut own_from, mut own_to) = (b.from, b.to);
+        let mut own_amp = b.amp;
+        let changed = note != KickNote::default();
+        if changed {
+            for (k, value) in note.fields() {
+                if let Some(v) = value {
+                    own_from[k] = v;
+                    own_to[k] = v;
+                }
+            }
+            if let Some(decay) = note.decay {
+                own_amp = Rates::one_shot(KICK_ATTACK_MS, decay, sr);
+            }
+        }
+        let (from, to, amp) = if changed {
+            (&own_from, &own_to, &own_amp)
+        } else {
+            (&b.from, &b.to, &b.amp)
+        };
         for (i, frame) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             if !self.active {
                 break;
             }
             let t = i as f32 * step;
-            let p = |k: usize| b.from[k] + (b.to[k] - b.from[k]) * t;
+            let p = |k: usize| from[k] + (to[k] - from[k]) * t;
             if self.kick_fresh {
                 // Lo que el golpe lee al nacer.
                 self.kick_fresh = false;
@@ -2156,7 +2220,7 @@ impl Voice {
             let hz = (end + (p(SWEEP) - end) * shape).clamp(1.0, 0.45 * sr);
             self.kick_t = self.kick_t.saturating_add(1);
             // El volumen: ataque, la cola entera y el decay.
-            let env = self.amp.next(&b.amp);
+            let env = self.amp.next(amp);
             if self.amp.stage == Stage::Decay {
                 if self.kick_hold > 0 {
                     self.kick_hold -= 1;
@@ -2541,6 +2605,7 @@ impl Synth {
         voice.noise = Noise::new(osc::splitmix(&mut seed));
         voice.kick_t = 0;
         voice.kick_fresh = true;
+        voice.kick_note = ev.kick;
         voice.stamp = self.stamp;
         born
     }
