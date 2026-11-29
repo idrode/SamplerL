@@ -3552,7 +3552,7 @@ Arpegiador: convierte unas notas en un patrón de `melody`, al cargar y siempre 
 ```lua
 bpm(124)
 track("bajo", sh101{ cutoff = 900, glide = 40, glide_mode = "auto" })
-  :melody(tostring(arp("c3 eb3 g3", { modo = "sube", oct = 2, div = "1/16" })))
+  :melody(arp("c3 eb3 g3", { modo = "sube", oct = 2, div = "1/16" }))
 ```
 
 ### `euclid(k, n [, golpe [, pasos]])`

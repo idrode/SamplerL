@@ -7484,6 +7484,32 @@ impl UserData for ArpHandle {
     }
 }
 
+/// Lo que recibe `melody`: un texto, o un arpegio que se expande sobre los
+/// `length` pasos de la pista (con el retraso de cada paso, el del swing).
+fn melody_input(lua: &Lua, input: Value, length: usize) -> mlua::Result<(String, Vec<f32>)> {
+    if let Value::UserData(ud) = &input
+        && let Ok(arp) = ud.borrow::<ArpHandle>()
+    {
+        let e = arp
+            .expand(length)
+            .map_err(|e| fail(lua, format!("arp: {e}")))?;
+        return Ok((e.text(), e.delays));
+    }
+    Ok((lua.unpack::<String>(input)?, Vec::new()))
+}
+
+/// Suma a cada paso que suena su retraso (el del swing de `arp`), con el
+/// tope de siempre.
+fn add_delays(steps: &mut [Option<Step>], delays: &[f32]) {
+    for (slot, &d) in steps.iter_mut().zip(delays) {
+        if let Some(step) = slot
+            && d > 0.0
+        {
+            step.delay = (step.delay + d).min(engine::MAX_DELAY);
+        }
+    }
+}
+
 /// `arp(notas, opciones)`: lee la entrada y las opciones (claves del
 /// registro, [`api::ARP_PARAMS`]) y comprueba que se expande, así un error
 /// sale con la línea de `arp`.
@@ -8035,7 +8061,9 @@ impl UserData for TrackHandle {
 
         // `:melody("c e g e")`: notas por su nombre, desde la raíz del
         // instrumento (en una pista de cortes, C4 es el corte 1 tal cual).
-        methods.add_method("melody", |lua, this, text: String| {
+        methods.add_method("melody", |lua, this, input: Value| {
+            let length = this.with_track(|t| t.def.length);
+            let (text, delays) = melody_input(lua, input, length)?;
             let root = this.with_track(|t| t.def.instrument.map_or(60, |i| i.root));
             let key = this.state.borrow().key.as_ref().map(|(k, _)| k.degrees());
             let steps = patterns::notes(&text, root, key).map_err(|e| fail(lua, e))?;
@@ -8050,6 +8078,7 @@ impl UserData for TrackHandle {
             this.with_track(|t| {
                 t.melodic.set(true);
                 t.written_melody = true;
+                add_delays(&mut t.def.steps, &delays);
             });
             Ok(this.clone())
         });
@@ -8650,9 +8679,11 @@ impl UserData for BarHandle {
             Ok(this.handle())
         });
         // Sustituye los pasos por notas (como `pista:melody`).
-        methods.add_method("melody", |lua, this, text: String| {
+        methods.add_method("melody", |lua, this, input: Value| {
+            let (text, delays) = melody_input(lua, input, this.length)?;
             let steps = patterns::notes(&text, this.root, this.key).map_err(|e| fail(lua, e))?;
             this.set_steps(lua, &steps, &text)?;
+            add_delays(&mut this.steps.borrow_mut(), &delays);
             this.melodic.set(true);
             this.written_melody.set(true);
             Ok(this.handle())

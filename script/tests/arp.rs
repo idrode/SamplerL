@@ -161,3 +161,216 @@ fn the_registry_says_what_the_module_does() {
           silencios = \"x x . x\", por_paso = { \"\", \"r2\" }, largo = 32, inicio = 1, unicas = true })")
         .unwrap();
 }
+
+#[path = "../../engine/tests/support/synth_break.rs"]
+mod synth_break;
+
+/// Una carpeta con `amen.wav` (el break sintético), para los cortes.
+fn samples() -> std::path::PathBuf {
+    static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("arp_samples");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (audio, _) = synth_break::synth_break();
+        engine::offline::write_wav(dir.join("amen.wav"), &audio, 1, synth_break::RATE).unwrap();
+        dir
+    })
+    .clone()
+}
+
+fn render(source: &str, bars: u64) -> Vec<f32> {
+    let (mut controller, _engine) = new_engine(RATE);
+    let mut host = ScriptHost::new(RATE);
+    host.set_seed(Some(3));
+    let source = format!("bpm(124)\n{source}");
+    let song = host
+        .load(&mut controller, &source, "song.lua", &samples())
+        .unwrap_or_else(|e| panic!("{source}\n→ {e}"))
+        .clone();
+    song.render(RATE, bars).unwrap()
+}
+
+/// Lo mismo escrito a mano: el texto que da `tostring` sobre `steps` pasos.
+fn by_hand(call: &str, steps: usize) -> String {
+    let call = if steps == 16 || call.contains("largo") {
+        call.to_string()
+    } else {
+        call.replacen(" })", &format!(", largo = {steps} }})"), 1)
+    };
+    text(&call)
+}
+
+#[test]
+fn it_sounds_like_writing_it_by_hand_on_every_kind_of_track() {
+    let instruments = [
+        (
+            "sh101{ cutoff = 900, glide = 60, glide_mode = \"auto\" }",
+            16,
+        ),
+        ("synth(\"sub\", { tone = 300, root = \"C2\" })", 16),
+        (
+            "subharm{ o1 = { div = 1, rdiv = 4 }, s1 = { div = 2, rdiv = 2, level = 0.6 } }",
+            16,
+        ),
+        ("synth(\"acid\", { cutoff = 500, res = 0.7 })", 16),
+        ("sample(\"amen.wav\"):instrument({ root = \"C3\" })", 16),
+        // Una pista de cortes: C4 es el corte 1 tal cual.
+        ("sample(\"amen.wav\"):slice(8)", 16),
+        // Una pista de 32 pasos sin `largo`: el arpegio llena los 32.
+        ("sh101{}", 32),
+    ];
+    let calls = [
+        "arp(\"c3 eb3 g3\", { modo = \"sube_baja\", oct = 2 })",
+        "arp(\"c3 eb3 g3 bb3\", { modo = \"converge\", div = \"1/8\", gate = 0.5 })",
+        "arp(\"c4 eb4 g4\", { modo = \"azar\", semilla = 7, silencios = \"x x . x\", acento = \"x . . x\", acento_vol = 0.6 })",
+    ];
+    for (instrument, steps) in instruments {
+        let slices = instrument.ends_with(":slice(8)");
+        let length = if steps == 16 {
+            String::new()
+        } else {
+            format!(":length({steps})")
+        };
+        for call in calls {
+            // En cortes, las notas cerca de C4 (el corte 1 tal cual).
+            let call = if slices {
+                call.replace("c3 eb3 g3", "c4 eb4 g4").replace("bb3", "bb4")
+            } else {
+                call.to_string()
+            };
+            let a = render(
+                &format!("track(\"t\", {instrument}){length}:melody({call})"),
+                2,
+            );
+            let b = render(
+                &format!(
+                    "track(\"t\", {instrument}){length}:melody(\"{}\")",
+                    by_hand(&call, steps)
+                ),
+                2,
+            );
+            assert!(
+                a.iter().any(|v| v.abs() > 0.01),
+                "{instrument}: {call}: no suena"
+            );
+            assert!(a == b, "{instrument}: {call}: no suena como a mano");
+        }
+    }
+}
+
+#[test]
+fn legato_and_accents_work_on_the_synths() {
+    for instrument in [
+        "sh101{ glide = 80, glide_mode = \"auto\" }",
+        "synth(\"acid\")",
+        "synth(\"sub\")",
+    ] {
+        let call = "arp(\"c3 eb3 g3\", { gate = \"legato\", div = \"1/8\", acento = \"x . . x\" })";
+        let a = render(&format!("track(\"t\", {instrument}):melody({call})"), 1);
+        let b = render(
+            &format!(
+                "track(\"t\", {instrument}):melody(\"{}\")",
+                by_hand(call, 16)
+            ),
+            1,
+        );
+        assert!(a == b, "{instrument}");
+    }
+    // En los cortes, ! y / no valen: el error de melody, con la línea.
+    let Err(err) = song(
+        "local x = 1\ntrack(\"t\", sample(\"x.wav\"):slice(1)):melody(arp(\"c4\", { acento = \"x\" }))",
+    ) else {
+        panic!("el acento en cortes");
+    };
+    assert!(
+        err.contains("song.lua:3:") && err.contains("sintetizadores"),
+        "{err}"
+    );
+}
+
+#[test]
+fn the_swing_of_arp_is_the_swing_of_the_track() {
+    // Con semicorcheas, swing en las notas pares = pista:swing.
+    let call = "arp(\"c3 eb3 g3\", { modo = \"sube\", swing = 62 })";
+    let a = render(&format!("track(\"t\", sh101{{}}):melody({call})"), 2);
+    let b = render(
+        &format!(
+            "track(\"t\", sh101{{}}):melody(\"{}\"):swing(62)",
+            by_hand("arp(\"c3 eb3 g3\", { modo = \"sube\" })", 16)
+        ),
+        2,
+    );
+    assert!(a == b, "el swing de arp no es el de la pista");
+    // Con corcheas, mueve las notas pares (pasos 3, 7, 11, 15) y nada más.
+    let mut host = ScriptHost::new(RATE);
+    let song = host_load(
+        &mut host,
+        "track(\"t\", sh101{}):melody(arp(\"c3 eb3 g3\", { div = \"1/8\", swing = 60 }))",
+    )
+    .unwrap();
+    let steps = &song.tracks[0].steps;
+    for (i, slot) in steps.iter().enumerate() {
+        let delay = slot.map_or(0.0, |s| s.delay);
+        let want = if i % 4 == 2 { 0.4 } else { 0.0 };
+        assert!((delay - want).abs() < 1e-5, "paso {}: {delay}", i + 1);
+    }
+}
+
+#[test]
+fn it_works_inside_every_and_needs_nothing_to_be_the_same() {
+    let a = render(
+        "track(\"t\", sh101{}):melody(\"c3 . . .  . . . .  . . . .  . . . .\")\n  \
+         :every(2, function(b) b:melody(arp(\"c3 eb3 g3\", { modo = \"baja\" })) end)",
+        2,
+    );
+    let b = render(
+        &format!(
+            "track(\"t\", sh101{{}}):melody(\"c3 . . .  . . . .  . . . .  . . . .\")\n  \
+             :every(2, function(b) b:melody(\"{}\") end)",
+            by_hand("arp(\"c3 eb3 g3\", { modo = \"baja\" })", 16)
+        ),
+        2,
+    );
+    assert!(a == b);
+    // Un largo que no es el de la pista: el error de melody.
+    let Err(err) = song("track(\"t\", sh101{}):melody(arp(\"c3\", { largo = 8 }))") else {
+        panic!("largo distinto de la pista");
+    };
+    assert!(err.contains("8"), "{err}");
+}
+
+/// Tiempo de carga con arpegios grandes (ignorado; con `--release
+/// --nocapture`): 8 pistas de 64 pasos con 32 notas, 2 octavas y todas las
+/// opciones, frente a las mismas pistas escritas a mano.
+#[test]
+#[ignore]
+fn load_time_with_big_arpeggios() {
+    let notes: Vec<String> = (0..32).map(|i| arp::melody_note(48 + i)).collect();
+    let call = format!(
+        "arp(\"{}\", {{ modo = \"sube_baja\", oct = 2, div = 1, gate = \"legato\", swing = 58, \
+         acento = \"x . . x . x\", silencios = \"x x x . x\", por_paso = {{ \"\", \"@0.8\" }}, inicio = 3 }})",
+        notes.join(" ")
+    );
+    let with_arp: String = (0..8)
+        .map(|i| format!("track(\"t{i}\", sh101{{ root = \"A#4\" }}):length(64):melody({call})\n"))
+        .collect();
+    let text = by_hand(&call, 64);
+    let by_hand_song: String = (0..8)
+        .map(|i| {
+            format!("track(\"t{i}\", sh101{{ root = \"A#4\" }}):length(64):melody(\"{text}\")\n")
+        })
+        .collect();
+    let time = |source: &str| {
+        let mut host = ScriptHost::new(RATE);
+        let start = std::time::Instant::now();
+        for _ in 0..20 {
+            host_load(&mut host, source).unwrap();
+        }
+        start.elapsed().as_secs_f64() / 20.0 * 1e3
+    };
+    println!(
+        "carga: con arp {:.2} ms, escrito a mano {:.2} ms",
+        time(&with_arp),
+        time(&by_hand_song)
+    );
+}

@@ -1101,7 +1101,7 @@ pub const FUNCTIONS: &[Function] = &[
         example: Some(
             "bpm(124)\n\
              track(\"bajo\", sh101{ cutoff = 900, glide = 40, glide_mode = \"auto\" })\n  \
-             :melody(tostring(arp(\"c3 eb3 g3\", { modo = \"sube\", oct = 2, div = \"1/16\" })))\n",
+             :melody(arp(\"c3 eb3 g3\", { modo = \"sube\", oct = 2, div = \"1/16\" }))\n",
         ),
     },
     Function {
