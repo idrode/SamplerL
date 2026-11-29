@@ -150,6 +150,9 @@ pub struct Fm {
     pub algorithm: u8,
     /// Retraso del vibrato (ms): sube de 0 a su profundidad en este tiempo.
     pub vib_delay_ms: f32,
+    /// 1: los operadores a la frecuencia del motor; 2: al doble y diezmados
+    /// (pliega menos con índices altos y realimentación).
+    pub quality: u8,
 }
 
 impl Fm {
@@ -157,6 +160,7 @@ impl Fm {
         ops: [Operator::DEFAULT; OPS],
         algorithm: 0,
         vib_delay_ms: 0.0,
+        quality: 2,
     };
 
     /// Su algoritmo.
@@ -168,6 +172,9 @@ impl Fm {
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.algorithm as usize >= ALGORITHMS.len() {
             return Err("ese algoritmo no existe");
+        }
+        if !(1..=2).contains(&self.quality) {
+            return Err("quality es 1 o 2");
         }
         if !(0.0..=MAX_VIB_DELAY_MS).contains(&self.vib_delay_ms) {
             return Err("vib_ret va de 0 a 5000 ms");
@@ -205,7 +212,7 @@ pub const LEVEL_OUT: f32 = 0.5;
 /// Sus parámetros: los globales y diez por operador (`ratio1`, `fino1`,
 /// `fijo1`, `nivel1`, `a1`, `d1`, `s1`, `r1`, `vel1`, `tecla1`...). En Lua
 /// van también en la tabla `ops`.
-pub const PARAMS: [PresetParam; 50] = [
+pub const PARAMS: [PresetParam; 51] = [
     PresetParam {
         name: "algoritmo",
         target: Target::Algorithm,
@@ -277,6 +284,14 @@ pub const PARAMS: [PresetParam; 50] = [
         min: 0.0,
         max: 12.0,
         default: 0.0,
+    },
+    PresetParam {
+        name: "quality",
+        target: Target::Quality,
+        scale: 1.0,
+        min: 1.0,
+        max: 2.0,
+        default: 2.0,
     },
     PresetParam {
         name: "vib_ret",

@@ -173,8 +173,8 @@ fn with_one_to_one_the_fundamental_is_the_note() {
     }
 }
 
-/// Energía fuera de los armónicos de `f0` (±3 bins), relativa a la total,
-/// en dB (Blackman-Harris).
+/// Energía fuera de los armónicos de `f0` (±5 bins: el lóbulo principal de
+/// Blackman-Harris mide ±4), relativa a la total, en dB.
 fn inharmonic_db(y: &[f32], f0: f64) -> f64 {
     use rustfft::{FftPlanner, num_complex::Complex};
     let n = y.len();
@@ -196,7 +196,7 @@ fn inharmonic_db(y: &[f32], f0: f64) -> f64 {
         let e = c.norm_sqr();
         total += e;
         let h = (f / f0).round();
-        if h < 1.0 || (f - h * f0).abs() > 3.0 * bin {
+        if h < 1.0 || (f - h * f0).abs() > 5.0 * bin {
             off += e;
         }
     }
@@ -576,6 +576,80 @@ fn every_algorithm_connects_what_it_says() {
                     "{name}: ¿el {j} modula a {chain:?}?"
                 );
             }
+        }
+    }
+}
+
+/// La energía fuera de los armónicos de la nota (el aliasing) en un
+/// barrido del índice, con `quality` 1 y 2: con 2, mucho menos a partir de
+/// índices medios. Imprime la tabla (con `--nocapture`).
+#[test]
+fn quality_2_folds_less_across_an_index_sweep() {
+    // D#6 (1244,5 Hz) con el modulador en 3 (3,7 kHz): la banda de Carson
+    // (2(β+1)·fm) pasa de Nyquist desde β ≈ 2 y lo de más arriba se pliega
+    // fuera de los armónicos (48 kHz no es múltiplo de la nota).
+    let note = 87.0f32;
+    let f0 = 440.0 * ((note as f64 - 69.0) / 12.0).exp2();
+    let fold = |beta: f32, quality: f32, fb: f32| {
+        let mut p = steady(beta, 1.0, 3.0);
+        set(&mut p, "quality", quality);
+        set(&mut p, "fb", fb);
+        let y = render(&p, &[(0, held(note))], ms(700.0));
+        inharmonic_db(&y[ms(200.0)..ms(200.0) + 16_384], f0)
+    };
+    println!("β     quality 1   quality 2");
+    let mut gains = Vec::new();
+    for beta in [1.0, 2.0, 4.0, 6.0, 8.0] {
+        let (one, two) = (fold(beta, 1.0, 0.0), fold(beta, 2.0, 0.0));
+        println!("{beta:<5} {one:>8.1} dB {two:>8.1} dB");
+        gains.push((beta, one - two));
+    }
+    let (one, two) = (fold(8.0, 1.0, 1.0), fold(8.0, 2.0, 1.0));
+    println!("8 y fb 1 {one:>6.1} dB {two:>8.1} dB");
+    for (beta, gain) in &gains {
+        if *beta >= 4.0 {
+            assert!(
+                *gain > 10.0,
+                "β = {beta}: solo {gain:.1} dB menos con quality 2"
+            );
+        }
+    }
+    // Con la realimentación al máximo ya es casi ruido: mejora menos.
+    assert!(one - two > 3.0, "con fb al máximo: {one:.1} y {two:.1}");
+}
+
+/// Coste de CPU (ignorado; con `--release --nocapture`): ocho voces
+/// sostenidas con 2 y 4 operadores (algoritmos 1 y 2, con realimentación),
+/// con `quality` 1 y 2; el coste por voz y cuántas caben en un núcleo.
+#[test]
+#[ignore]
+fn cpu_cost_per_voice() {
+    use std::time::Instant;
+    let seconds = 10;
+    let frames = RATE as usize * seconds;
+    for (ops, algo) in [(2, 1.0), (4, 2.0)] {
+        for quality in [1.0, 2.0] {
+            let mut p = steady(3.0, 1.0, 2.0);
+            set(&mut p, "algoritmo", algo);
+            for k in 3..=4 {
+                set(&mut p, &format!("nivel{k}"), 0.3);
+                set(&mut p, &format!("a{k}"), 0.0);
+                set(&mut p, &format!("s{k}"), 1.0);
+            }
+            set(&mut p, "fb", 0.4);
+            set(&mut p, "quality", quality);
+            let notes: Vec<_> = (0..8)
+                .map(|i| (i * 64, held(48.0 + 3.0 * i as f32)))
+                .collect();
+            let started = Instant::now();
+            let out = synth::render(&p, &NO_CURVES, &notes, frames, RATE);
+            let took = started.elapsed().as_secs_f64();
+            assert!(out.iter().all(|v| v.is_finite()));
+            let per_voice = 100.0 * took / seconds as f64 / 8.0;
+            println!(
+                "{ops} operadores, quality {quality}: {per_voice:.2} % de un núcleo por voz ({:.0} voces por núcleo)",
+                100.0 / per_voice
+            );
         }
     }
 }

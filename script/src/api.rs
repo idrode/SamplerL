@@ -5272,6 +5272,15 @@ pub const FM_PARAMS: &[FxParam] = &[
         automate: Auto::Smooth,
     },
     FxParam {
+        name: "quality",
+        description: "sobremuestreo de los operadores: 2 al doble de la frecuencia (pliega mucho menos con índices altos y realimentación), 1 a la del motor (más barato)",
+        default: Some("2"),
+        valid: "1–2",
+        values: &[],
+        template: "quality = ${1}",
+        automate: Auto::No(STRUCTURE),
+    },
+    FxParam {
         name: "vib_ret",
         description: "lo que tarda el vibrato en llegar a su profundidad desde cada nota, en ms",
         default: Some("0"),

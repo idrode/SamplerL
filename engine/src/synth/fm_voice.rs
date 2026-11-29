@@ -46,7 +46,9 @@ impl Voice {
         let frames = out.len() / 2;
         let step = 1.0 / frames as f32;
         let sr = b.sample_rate;
-        let rate = sr;
+        // Con `quality` 2, los operadores van al doble y se diezman.
+        let twice = fm.quality == 2;
+        let rate = if twice { 2.0 * sr } else { sr };
         // Lo que no cambia en el bloque: la velocidad, el teclado (con la
         // altura del principio del bloque) y el fino, en sus dos extremos.
         let v = self.gain;
@@ -119,29 +121,40 @@ impl Voice {
                 dt[k] = (hz / rate) as f64;
             }
             let fb = p(FEEDBACK) * MAX_FEEDBACK;
-            let mut y = [0.0f32; OPS];
             let mut x = 0.0f32;
-            for k in (0..n).rev() {
-                let mut m = 0.0f32;
-                for (j, &yj) in y.iter().enumerate() {
-                    if algo.mods[k] & (1 << j) != 0 {
-                        m += yj;
+            for _ in 0..if twice { 2 } else { 1 } {
+                let mut y = [0.0f32; OPS];
+                let mut sum = 0.0f32;
+                for k in (0..n).rev() {
+                    let mut m = 0.0f32;
+                    for (j, &yj) in y.iter().enumerate() {
+                        if algo.mods[k] & (1 << j) != 0 {
+                            m += yj;
+                        }
                     }
+                    if k == algo.feedback && fb > 0.0 {
+                        m += fb * 0.5 * (self.fb_hist[0] + self.fb_hist[1]);
+                    }
+                    let phase = self.osc[k].phase as f32;
+                    let s = sin_cycles(phase + m * (1.0 / std::f32::consts::TAU));
+                    if k == algo.feedback {
+                        self.fb_hist = [s, self.fb_hist[0]];
+                    }
+                    y[k] = s * level[k];
+                    if algo.carriers & (1 << k) != 0 {
+                        sum += y[k];
+                    }
+                    let next = self.osc[k].phase + dt[k];
+                    self.osc[k].phase = next - next.floor();
                 }
-                if k == algo.feedback && fb > 0.0 {
-                    m += fb * 0.5 * (self.fb_hist[0] + self.fb_hist[1]);
+                if twice {
+                    self.down[0].push(sum);
+                } else {
+                    x = sum;
                 }
-                let phase = self.osc[k].phase as f32;
-                let s = sin_cycles(phase + m * (1.0 / std::f32::consts::TAU));
-                if k == algo.feedback {
-                    self.fb_hist = [s, self.fb_hist[0]];
-                }
-                y[k] = s * level[k];
-                if algo.carriers & (1 << k) != 0 {
-                    x += y[k];
-                }
-                let next = self.osc[k].phase + dt[k];
-                self.osc[k].phase = next - next.floor();
+            }
+            if twice {
+                x = self.down[0].output();
             }
             // Sin continua (la realimentación la crea) y el paso bajo.
             x = self.filter[0].hp.next(x, b.kick_dc);

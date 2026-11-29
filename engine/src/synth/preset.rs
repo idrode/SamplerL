@@ -95,6 +95,9 @@ impl PresetParam {
                 if let Some(kick) = &mut patch.kick {
                     kick.quality = value.round() as u8;
                 }
+                if let Some(fm) = &mut patch.fm {
+                    fm.quality = value.round() as u8;
+                }
             }
             Target::Phase => {
                 if let Some(kick) = &mut patch.kick {
@@ -161,6 +164,7 @@ impl PresetParam {
                 .analog
                 .map(|a| a.quality)
                 .or(patch.kick.map(|k| k.quality))
+                .or(patch.fm.map(|f| f.quality))
                 .map_or(1.0, |q| q as f32),
             Target::Phase => patch.kick.map_or(0.0, |k| k.phase),
             Target::Choke => patch.kick.map_or(0.0, |k| k.choke_ms),

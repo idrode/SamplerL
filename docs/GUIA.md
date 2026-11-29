@@ -3776,7 +3776,7 @@ track("drums", amen)
 | `synth("kick")` | `seed` | es la semilla del azar: entre dos semillas no hay nada continuo |
 | `synth("fm")` | `root` | cada nota lo lee al nacer y el instrumento se valida entero al cargar; para cambiar la nota, la del paso (`^`) |
 | `synth("fm")` | `preset` | elige entre valores con nombre (o sí/no): no hay nada entre uno y otro que recorrer |
-| `synth("fm")` | `algoritmo`, `voices` | cambia cuántas cosas suenan, no cómo suenan: entra con el patrón al compás |
+| `synth("fm")` | `algoritmo`, `voices`, `quality` | cambia cuántas cosas suenan, no cómo suenan: entra con el patrón al compás |
 | `synth("fm")` | `ops`, `vib_ret`, `ratio1`, `fijo1`, `vel1`, `tecla1`, `ratio2`, `fijo2`, `vel2`, `tecla2`, `ratio3`, `fijo3`, `vel3`, `tecla3`, `ratio4`, `fijo4`, `vel4`, `tecla4` | es del sonido del operador y se fija con el sintetizador al cargar; lo que se mueve en el tiempo es su nivel (`nivelN`) y su fino (`finoN`) |
 | `synth("fm")` | `a1`, `d1`, `s1`, `r1`, `a2`, `d2`, `s2`, `r2`, `a3`, `d3`, `s3`, `r3`, `a4`, `d4`, `s4`, `r4` | la envolvente se fija con el sintetizador al cargar; para mover el volumen en el tiempo, el de la pista (`:gain()` con `ramp()` o `lfo()`) |
 | `synth("fm")` | `seed` | es la semilla del azar: entre dos semillas no hay nada continuo |
@@ -4178,6 +4178,7 @@ Un instrumento sintetizado, sin sample: osciladores, filtro y envolventes. Se to
 |  | `voices` | voces a la vez (1: mono con legato); con todas ocupadas, la nueva roba la más antigua | `8` | 1–8 |
 |  | `vib_hz` | velocidad del vibrato, en Hz | `5` | 0.05–30 |
 |  | `vib_prof` | profundidad del vibrato, en semitonos (0, sin vibrato) | `0` | 0–12 |
+|  | `quality` | sobremuestreo de los operadores: 2 al doble de la frecuencia (pliega mucho menos con índices altos y realimentación), 1 a la del motor (más barato) | `2` | 1–2 |
 |  | `vib_ret` | lo que tarda el vibrato en llegar a su profundidad desde cada nota, en ms | `0` | 0–5000 |
 |  | `ratio1` | operador 1: múltiplo de la frecuencia de la nota (enteros, armónico; con decimales, inarmónico: campanas) | `1` | 0.0625–32 |
 |  | `fino1` | operador 1: desafinación, en cents (unos pocos, un batido lento) | `0` | -100–100 |
