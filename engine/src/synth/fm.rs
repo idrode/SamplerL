@@ -81,15 +81,66 @@ pub struct Algorithm {
     pub drawing: &'static str,
 }
 
-/// Los algoritmos, por su número (desde 1).
-pub const ALGORITHMS: &[Algorithm] = &[Algorithm {
-    name: "dos en serie",
-    ops: 2,
-    mods: [0b0010, 0, 0, 0],
-    carriers: 0b0001,
-    feedback: 1,
-    drawing: "2 → 1 →",
-}];
+/// Los algoritmos, por su número (desde 1). La realimentación va siempre en
+/// el operador de número más alto.
+pub const ALGORITHMS: &[Algorithm] = &[
+    Algorithm {
+        name: "dos en serie",
+        ops: 2,
+        mods: [0b0010, 0, 0, 0],
+        carriers: 0b0001,
+        feedback: 1,
+        drawing: "2 → 1 →",
+    },
+    Algorithm {
+        name: "cuatro en serie",
+        ops: 4,
+        mods: [0b0010, 0b0100, 0b1000, 0],
+        carriers: 0b0001,
+        feedback: 3,
+        drawing: "4 → 3 → 2 → 1 →",
+    },
+    Algorithm {
+        name: "rama",
+        ops: 4,
+        mods: [0b1010, 0b0100, 0, 0],
+        carriers: 0b0001,
+        feedback: 3,
+        drawing: "3 → 2 ┐\n    4 ┴→ 1 →",
+    },
+    Algorithm {
+        name: "tres a uno",
+        ops: 4,
+        mods: [0b1110, 0, 0, 0],
+        carriers: 0b0001,
+        feedback: 3,
+        drawing: "2 ┐\n3 ┼→ 1 →\n4 ┘",
+    },
+    Algorithm {
+        name: "dos pares",
+        ops: 4,
+        mods: [0b0010, 0, 0b1000, 0],
+        carriers: 0b0101,
+        feedback: 3,
+        drawing: "2 → 1 →\n4 → 3 →",
+    },
+    Algorithm {
+        name: "uno a tres",
+        ops: 4,
+        mods: [0b1000, 0b1000, 0b1000, 0],
+        carriers: 0b0111,
+        feedback: 3,
+        drawing: "  ┌→ 1 →\n4 ┼→ 2 →\n  └→ 3 →",
+    },
+    Algorithm {
+        name: "aditivo",
+        ops: 4,
+        mods: [0, 0, 0, 0],
+        carriers: 0b1111,
+        feedback: 3,
+        drawing: "1 →\n2 →\n3 →\n4 →",
+    },
+];
 
 /// La voz FM.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -160,7 +211,7 @@ pub const PARAMS: [PresetParam; 50] = [
         target: Target::Algorithm,
         scale: 1.0,
         min: 1.0,
-        max: 1.0,
+        max: 7.0,
         default: 1.0,
     },
     PresetParam {

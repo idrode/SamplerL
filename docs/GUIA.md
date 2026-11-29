@@ -4168,7 +4168,7 @@ Un instrumento sintetizado, sin sample: osciladores, filtro y envolventes. Se to
 |  | `seed` | semilla del ruido del click (cada golpe usa la misma); sin ella, una sacada del nombre de la pista | `del nombre` | entero de 0 en adelante |
 | `"fm"` | `root` | la nota que suena con 0 semitonos (`melody` sin octava toca en la suya) | `"C3"` | una nota (`"C3"`) o un número MIDI (0–127) |
 |  | `preset` | un sonido de partida: `piano_e` (piano eléctrico), `campana` o `metal` (percusión metálica con frecuencias fijas); lo demás de la tabla manda sobre él | `ninguno` | `"piano_e"`, `"campana"` o `"metal"` |
-|  | `algoritmo` | cómo se conectan los operadores (ver la tabla de algoritmos) | `1` | 1–1 |
+|  | `algoritmo` | cómo se conectan los operadores (ver los dibujos de los algoritmos): 1, dos en serie; 2, cuatro en serie; 3, rama; 4, tres a uno; 5, dos pares; 6, uno a tres; 7, aditivo | `1` | 1–7 |
 |  | `ops` | los operadores, del 1 al 4: una tabla por operador con `ratio`, `fino`, `fijo`, `nivel`, `a`, `d`, `s`, `r`, `vel` y `tecla` (ver «la tabla de un operador») | `los del sonido` | de 1 a tantas tablas como operadores use el algoritmo |
 |  | `level` | nivel de salida | `1` | 0–1 |
 |  | `pan` | pan (potencia constante) | `0` | -1–1 |
@@ -4305,6 +4305,27 @@ Los algoritmos (el número es el de `algoritmo`; una flecha, «modula a»; lo qu
 ```text
 1. dos en serie (2 operadores; realimentación en el 2)
    2 → 1 →
+2. cuatro en serie (4 operadores; realimentación en el 4)
+   4 → 3 → 2 → 1 →
+3. rama (4 operadores; realimentación en el 4)
+   3 → 2 ┐
+       4 ┴→ 1 →
+4. tres a uno (4 operadores; realimentación en el 4)
+   2 ┐
+   3 ┼→ 1 →
+   4 ┘
+5. dos pares (4 operadores; realimentación en el 4)
+   2 → 1 →
+   4 → 3 →
+6. uno a tres (4 operadores; realimentación en el 4)
+     ┌→ 1 →
+   4 ┼→ 2 →
+     └→ 3 →
+7. aditivo (4 operadores; realimentación en el 4)
+   1 →
+   2 →
+   3 →
+   4 →
 ```
 ```lua
 bpm(96)
@@ -6181,6 +6202,20 @@ Ratios enteros y con decimales: cambia `ratio2 = 2` por `3.5` o `1.41`:
 bpm(100)
 track("f", fm{ ops = { { d = 2000, s = 0 }, { ratio = 2, nivel = 0.4, d = 1500, s = 0 } } })
   :melody("c4 . . .  g3 . . .  c4 . . .  eb4 . . .")
+```
+
+Cuatro operadores: con `algoritmo = 5` (dos pares), un par hace el cuerpo
+y el otro un tintineo agudo (ratio 14) que se apaga deprisa; cambia a `4`
+(tres a uno) o `7` (aditivo) para oír otras conexiones:
+
+```lua
+bpm(96)
+track("f", fm{ algoritmo = 5, ops = {
+  { ratio = 1, nivel = 1, d = 1500, s = 0.3 },
+  { ratio = 1, nivel = 0.25, d = 500, s = 0.1 },
+  { ratio = 1, nivel = 0.3, d = 400, s = 0 },
+  { ratio = 14, nivel = 0.2, d = 120, s = 0 },
+} }):melody("c3 _ _ _  eb3 _ _ _  g3 _ _ _  bb3 _ _ _")
 ```
 
 La realimentación, de 0 a 1:

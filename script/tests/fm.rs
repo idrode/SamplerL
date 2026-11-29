@@ -242,3 +242,27 @@ fn its_knobs_are_only_on_its_track() {
     }
     assert!(!has("p", "sweep") && !has("bd", "nivel2"));
 }
+
+#[test]
+fn four_operators_need_a_four_operator_algorithm() {
+    let four = "ops = { { ratio = 1, nivel = 1 }, { ratio = 2, nivel = 0.3 }, { ratio = 3, nivel = 0.5 }, { ratio = 7, nivel = 0.2 } }";
+    for algo in 2..=7 {
+        let song = song_ok(&format!(
+            "track(\"p\", fm{{ algoritmo = {algo}, {four} }}):melody(\"c . . .  . . . .  . . . .  . . . .\")"
+        ));
+        let patch = song.tracks[0].instrument.unwrap().synth.unwrap().patch;
+        assert_eq!(patch.fm.unwrap().algorithm as usize, algo - 1);
+        assert!(
+            song.render(RATE, 1).unwrap().iter().any(|v| v.abs() > 0.02),
+            "algoritmo {algo}"
+        );
+    }
+    let Err(err) = song(&format!("local x = 1\nfm{{ {four} }}")) else {
+        panic!("cuatro operadores con el algoritmo 1");
+    };
+    assert!(
+        err.contains("song.lua:3:")
+            && err.contains("ops tiene 4 operadores y el algoritmo 1 usa 2"),
+        "{err}"
+    );
+}

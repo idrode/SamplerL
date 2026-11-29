@@ -501,3 +501,81 @@ fn a_live_change_does_not_click() {
         .fold(0.0f32, f32::max);
     assert!(jump < 1.2 * natural, "salto {jump}, natural {natural}");
 }
+
+/// Las portadoras y las conexiones de cada algoritmo, escritas aquí aparte
+/// de la tabla del motor (operadores desde 1; `(j, k)`: j modula a k).
+/// Nombre, portadoras y flechas `(j, k)` de un algoritmo.
+type Expected = (&'static str, &'static [usize], &'static [(usize, usize)]);
+
+const EXPECTED: [Expected; 7] = [
+    ("dos en serie", &[1], &[(2, 1)]),
+    ("cuatro en serie", &[1], &[(2, 1), (3, 2), (4, 3)]),
+    ("rama", &[1], &[(2, 1), (3, 2), (4, 1)]),
+    ("tres a uno", &[1], &[(2, 1), (3, 1), (4, 1)]),
+    ("dos pares", &[1, 3], &[(2, 1), (4, 3)]),
+    ("uno a tres", &[1, 2, 3], &[(4, 1), (4, 2), (4, 3)]),
+    ("aditivo", &[1, 2, 3, 4], &[]),
+];
+
+/// El algoritmo `algo` (desde 1) con solo los operadores de `levels`
+/// sonando (los demás a nivel 0), ratios inarmónicos distintos, sostenido.
+fn graph(algo: usize, levels: &[(usize, f32)]) -> Vec<f32> {
+    let mut p = fm::patch(60.0);
+    set(&mut p, "algoritmo", algo as f32);
+    for (k, ratio) in [(1, 1.0), (2, 1.37), (3, 2.11), (4, 3.03)] {
+        set(&mut p, &format!("ratio{k}"), ratio);
+        set(&mut p, &format!("nivel{k}"), 0.0);
+        set(&mut p, &format!("a{k}"), 0.0);
+        set(&mut p, &format!("s{k}"), 1.0);
+    }
+    for &(k, level) in levels {
+        set(&mut p, &format!("nivel{k}"), level);
+    }
+    render(&p, &[(0, held(60.0))], ms(120.0))
+}
+
+#[test]
+fn every_algorithm_connects_what_it_says() {
+    assert_eq!(fm::ALGORITHMS.len(), EXPECTED.len());
+    for (i, (name, carriers, edges)) in EXPECTED.iter().enumerate() {
+        let algo = i + 1;
+        assert_eq!(fm::ALGORITHMS[i].name, *name);
+        let ops = fm::ALGORITHMS[i].ops;
+        // Una portadora suena sola; un modulador solo, no.
+        for k in 1..=ops {
+            let y = graph(algo, &[(k, 0.5)]);
+            assert_eq!(peak(&y) > 0.01, carriers.contains(&k), "{name}: el {k}");
+        }
+        // j modula a k si, con k (y el camino de k a una portadora) sonando,
+        // encender j cambia la salida.
+        for k in 1..=ops {
+            let mut chain = vec![k];
+            while !carriers.contains(chain.last().unwrap()) {
+                let last = *chain.last().unwrap();
+                let next = edges.iter().find(|(j, _)| *j == last).unwrap().1;
+                chain.push(next);
+            }
+            let levels: Vec<(usize, f32)> = chain
+                .iter()
+                .map(|&c| (c, if carriers.contains(&c) { 0.5 } else { 0.2 }))
+                .collect();
+            let base = graph(algo, &levels);
+            for j in (k + 1)..=ops {
+                if chain.contains(&j) {
+                    continue;
+                }
+                let mut with = levels.clone();
+                with.push((j, 0.2));
+                let y = graph(algo, &with);
+                let differs = base.iter().zip(&y).any(|(a, b)| (a - b).abs() > 1e-3);
+                let modulates_chain = chain.iter().any(|c| edges.contains(&(j, *c)));
+                let sounds = carriers.contains(&j);
+                assert_eq!(
+                    differs,
+                    modulates_chain || sounds,
+                    "{name}: ¿el {j} modula a {chain:?}?"
+                );
+            }
+        }
+    }
+}

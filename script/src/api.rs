@@ -5183,9 +5183,9 @@ pub const FM_PARAMS: &[FxParam] = &[
     },
     FxParam {
         name: "algoritmo",
-        description: "cómo se conectan los operadores (ver la tabla de algoritmos)",
+        description: "cómo se conectan los operadores (ver los dibujos de los algoritmos): 1, dos en serie; 2, cuatro en serie; 3, rama; 4, tres a uno; 5, dos pares; 6, uno a tres; 7, aditivo",
         default: Some("1"),
-        valid: "1–1",
+        valid: "1–7",
         values: &[],
         template: "algoritmo = ${1}",
         automate: Auto::No(STRUCTURE),
