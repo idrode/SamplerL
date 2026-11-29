@@ -1406,6 +1406,108 @@ fn the_audio_thread_never_allocates() {
         controller.collect_garbage();
     }
 
+    // Un bombo, con todo a la frecuencia del motor y al doble: un golpe en
+    // cada paso (choke) y con retrigger (redisparos muy seguidos), accent y
+    // slide, curvas en el barrido, el decay y el click, saturación y paso
+    // bajo; luego otro bombo encima (cambio de parámetros al compás), quitarlo
+    // con golpes sonando y redisparos en vivo.
+    for quality in [1.0, 2.0] {
+        let mut bd = engine::synth::kick::patch(31.0);
+        for (name, value) in [
+            ("quality", quality),
+            ("drive", 1.0),
+            ("click", 1.0),
+            ("body", 0.5),
+            ("tail", 30.0),
+            ("cutoff", 3000.0),
+            ("pan", 0.3),
+            ("phase", 90.0),
+            ("choke", 2.0),
+        ] {
+            engine::synth::kick::param(name)
+                .unwrap()
+                .set(&mut bd, value);
+        }
+        let bd_steps: Vec<Option<Step>> = (0..STEPS)
+            .map(|k| {
+                let step = Step::new(0).with_pitch([0.0, 12.0, 0.0, -5.0][k % 4]);
+                Some(match k % 4 {
+                    1 => step.slid(),
+                    2 => step.accented(),
+                    3 => Step { retrig: 16, ..step },
+                    _ => step,
+                })
+            })
+            .collect();
+        let mut curves = [None; engine::synth::PARAM_COUNT];
+        curves[engine::synth::SWEEP] = Some(engine::Curve::Ramp {
+            from: 60.0,
+            to: 900.0,
+            steps: 8.0,
+        });
+        curves[engine::synth::KICK_DECAY] = Some(engine::Curve::Lfo {
+            min: 10.0,
+            max: 2000.0,
+            rate: engine::LfoRate::Steps(4.0),
+        });
+        curves[engine::synth::CLICK] = Some(engine::Curve::Ramp {
+            from: 0.0,
+            to: 1.0,
+            steps: 4.0,
+        });
+        let pattern = |patch| {
+            Pattern::from_steps(silence.clone(), &one, bd_steps.clone())
+                .unwrap()
+                .with_synth(Some(patch), curves)
+                .unwrap()
+        };
+        controller.set_track_pattern(3, Some(pattern(bd))).unwrap();
+        let n = counted(|| {
+            for _ in 0..400 {
+                engine.process(&mut out, 2);
+            }
+        });
+        assert_eq!(n, 0, "reservas con un bombo (quality {quality})");
+        assert!(controller.status().tracks[3].voices >= 1, "el bombo suena");
+        let mut other = bd;
+        engine::synth::kick::param("sweep_t")
+            .unwrap()
+            .set(&mut other, 400.0);
+        controller
+            .set_track_pattern(3, Some(pattern(other)))
+            .unwrap();
+        let n = counted(|| {
+            for _ in 0..300 {
+                engine.process(&mut out, 2);
+            }
+        });
+        controller.set_track_pattern(3, None).unwrap();
+        let n = n + counted(|| {
+            for _ in 0..300 {
+                engine.process(&mut out, 2);
+            }
+        });
+        assert_eq!(n, 0, "reservas al cambiar y quitar el bombo");
+        controller.collect_garbage();
+        let mut n = 0;
+        for k in 0..64u8 {
+            controller
+                .synth_note_on(7, bd, (k % 12) as f32, 0.8, 40 + k % 8)
+                .unwrap();
+            if k % 8 == 7 {
+                controller.note_off(7, 40 + k % 8).unwrap();
+            }
+            n += counted(|| engine.process(&mut out, 2));
+        }
+        n += counted(|| {
+            for _ in 0..300 {
+                engine.process(&mut out, 2);
+            }
+        });
+        assert_eq!(n, 0, "reservas con golpes en vivo del bombo");
+        controller.collect_garbage();
+    }
+
     // Rampa de tempo y cambio de compás.
     controller
         .set_tempo_ramp(engine::TempoRamp {

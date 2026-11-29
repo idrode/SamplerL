@@ -110,6 +110,7 @@ pub fn patch(root: f32) -> Patch {
         sub_wave: Wave::Square,
         layers: None,
         analog: None,
+        kick: None,
         params: super::PARAMS.map(|p| p.default),
         expr: [None; super::AXES],
     };

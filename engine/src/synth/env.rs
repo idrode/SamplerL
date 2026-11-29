@@ -15,6 +15,8 @@ const ATTACK_TAUS: f32 = 1.466_337;
 /// Constantes de tiempo del decay y del release: con 4,6, el tramo cubre
 /// el 99 % del camino en el tiempo pedido.
 const FALL_TAUS: f32 = 4.605_17;
+/// ln(1000): constantes de tiempo en que un tramo cae 60 dB.
+const SIXTY_DB_TAUS: f32 = 6.907_755;
 /// Por debajo de esto (-80 dB), una envolvente en su release ha acabado.
 pub(crate) const SILENT: f32 = 1e-4;
 
@@ -51,6 +53,18 @@ impl Rates {
             decay: pole(decay_ms, FALL_TAUS, sample_rate, min_ms),
             release: pole(adsr.release_ms, FALL_TAUS, sample_rate, min_ms),
             sustain: adsr.sustain,
+        }
+    }
+
+    /// Los de un golpe (el bombo): un ataque de `attack_ms`, el nivel
+    /// entero mientras se sostiene (sustain 1) y un release que cae 60 dB
+    /// en `decay_ms` (una exponencial pura, desde donde esté).
+    pub fn one_shot(attack_ms: f32, decay_ms: f32, sample_rate: f32) -> Rates {
+        Rates {
+            attack: pole(attack_ms, ATTACK_TAUS, sample_rate, 0.05),
+            decay: 1.0,
+            release: pole(decay_ms, SIXTY_DB_TAUS, sample_rate, 1.0),
+            sustain: 1.0,
         }
     }
 }

@@ -21,6 +21,7 @@
 pub mod acid;
 mod env;
 mod filter;
+pub mod kick;
 mod osc;
 pub mod preset;
 pub mod sh101;
@@ -217,8 +218,35 @@ pub const LFO_FILTER: usize = 24;
 /// Deriva de afinación de una voz analógica (0 a 1; con 1, hasta ±
 /// [`DRIFT_CENTS`]).
 pub const DRIFT: usize = 25;
+/// Bombo ([`Patch::kick`]): frecuencia (Hz) donde empieza el barrido de
+/// pitch de cada golpe.
+pub const SWEEP: usize = 26;
+/// Bombo: lo que tarda el barrido en llegar a la nota (ms). Cada golpe lo
+/// lee al nacer.
+pub const SWEEP_TIME: usize = 27;
+/// Bombo: curva del barrido (0 recta; 1, la caída más rápida al principio).
+/// Cada golpe la lee al nacer.
+pub const SWEEP_CURVE: usize = 28;
+/// Bombo: lo que tarda el volumen en caer 60 dB tras el ataque y la cola
+/// (ms).
+pub const KICK_DECAY: usize = 29;
+/// Bombo: lo que se sostiene el volumen entero antes del decay (ms). Cada
+/// golpe lo lee al nacer.
+pub const TAIL: usize = 30;
+/// Bombo: nivel de la capa de click (ruido filtrado muy corto).
+pub const CLICK: usize = 31;
+/// Bombo: lo que dura el click (ms). Cada golpe lo lee al nacer.
+pub const CLICK_TIME: usize = 32;
+/// Bombo: centro del paso banda del click (Hz).
+pub const CLICK_TONE: usize = 33;
+/// Bombo: mezcla del seno con una triangular en fase (0 el seno solo).
+pub const BODY: usize = 34;
+/// Bombo: nivel de salida (0 a 1).
+pub const LEVEL: usize = 35;
+/// Bombo: pan (-1 a 1, potencia constante).
+pub const PAN: usize = 36;
 /// Parámetros continuos.
-pub const PARAM_COUNT: usize = 26;
+pub const PARAM_COUNT: usize = 37;
 /// La deriva con [`DRIFT`] = 1, en cents.
 pub const DRIFT_CENTS: f32 = 10.0;
 /// Divisor del sub como mucho.
@@ -404,6 +432,83 @@ pub const PARAMS: [SynthParam; PARAM_COUNT] = [
     SynthParam {
         name: "drift",
         min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        log: false,
+    },
+    SynthParam {
+        name: "sweep",
+        min: 20.0,
+        max: 2000.0,
+        default: 240.0,
+        log: true,
+    },
+    SynthParam {
+        name: "sweep_t",
+        min: 1.0,
+        max: 1000.0,
+        default: 45.0,
+        log: true,
+    },
+    SynthParam {
+        name: "sweep_curve",
+        min: 0.0,
+        max: 1.0,
+        default: 0.6,
+        log: false,
+    },
+    SynthParam {
+        name: "decay",
+        min: 10.0,
+        max: 5000.0,
+        default: 320.0,
+        log: true,
+    },
+    SynthParam {
+        name: "tail",
+        min: 0.0,
+        max: 5000.0,
+        default: 0.0,
+        log: false,
+    },
+    SynthParam {
+        name: "click",
+        min: 0.0,
+        max: 1.0,
+        default: 0.3,
+        log: false,
+    },
+    SynthParam {
+        name: "click_t",
+        min: 1.0,
+        max: 8.0,
+        default: 3.0,
+        log: false,
+    },
+    SynthParam {
+        name: "click_tone",
+        min: 200.0,
+        max: 16_000.0,
+        default: 3500.0,
+        log: true,
+    },
+    SynthParam {
+        name: "body",
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        log: false,
+    },
+    SynthParam {
+        name: "level",
+        min: 0.0,
+        max: 1.0,
+        default: 1.0,
+        log: false,
+    },
+    SynthParam {
+        name: "pan",
+        min: -1.0,
         max: 1.0,
         default: 0.0,
         log: false,
@@ -659,6 +764,63 @@ impl Analog {
     }
 }
 
+/// Voz de bombo (la del `kick`): un seno (o con algo de triangular,
+/// [`BODY`]) con la fase acumulada desde la frecuencia de cada muestra, que
+/// cae de [`SWEEP`] a la nota en [`SWEEP_TIME`]; el volumen sube en
+/// [`KICK_ATTACK_MS`], se sostiene [`TAIL`] y cae 60 dB en [`KICK_DECAY`];
+/// encima, un click de ruido por un paso banda ([`CLICK`]); y después la
+/// saturación ([`DRIVE`]), un paso alto fijo contra la continua
+/// ([`KICK_DC_HZ`]), un paso bajo ([`CUTOFF`]), el nivel y el pan.
+/// Monofónica: un golpe nuevo corta el que suena con un fundido de
+/// `choke_ms` (la voz vieja se apaga en otra ranura mientras la nueva
+/// empieza desde cero, así todos los golpes iguales dan la misma onda); con
+/// slide (`/`), el golpe se liga: la nota se desliza en [`GLIDE`] sin
+/// volver a atacar. Suena entero aunque el paso sea corto: el gate del
+/// patrón no lo corta (solo suelta la modulación por golpe) y soltar una
+/// tecla en vivo acaba la cola.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Kick {
+    /// Fase (grados, de 0 a 360) en la que empieza cada golpe: 0 es el
+    /// cruce por cero subiendo (sin clic); 90, el pico (un golpe seco).
+    pub phase: f32,
+    /// El fundido del golpe anterior al cortarlo (ms).
+    pub choke_ms: f32,
+    /// 1: todo a la frecuencia del motor; 2: el oscilador, el click y la
+    /// saturación al doble y diezmados (pliega menos con mucho `drive`).
+    pub quality: u8,
+}
+
+impl Kick {
+    pub const DEFAULT: Kick = Kick {
+        phase: 0.0,
+        choke_ms: 1.5,
+        quality: 2,
+    };
+
+    /// Comprueba los rangos.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if !(0.0..=360.0).contains(&self.phase) {
+            return Err("phase va de 0 a 360 grados");
+        }
+        if !(KICK_CHOKE_MS.0..=KICK_CHOKE_MS.1).contains(&self.choke_ms) {
+            return Err("choke va de 0,5 a 20 ms");
+        }
+        if !(1..=2).contains(&self.quality) {
+            return Err("quality es 1 o 2");
+        }
+        Ok(())
+    }
+}
+
+/// Rango del fundido del choke del bombo (ms).
+pub const KICK_CHOKE_MS: (f32, f32) = (0.5, 20.0);
+/// Ataque del bombo (ms): lo justo para que un golpe que no empieza en el
+/// cruce por cero (`phase`) no salte de golpe.
+pub const KICK_ATTACK_MS: f32 = 0.3;
+/// Corte del paso alto contra la continua del bombo, tras la saturación
+/// (Hz; fijo).
+pub const KICK_DC_HZ: f32 = 20.0;
+
 /// Cortes del paso alto de la voz analógica ([`Analog::hpf`] 1 a 3), en
 /// Hz: quita el retumbe, adelgaza o deja solo el cuerpo de arriba.
 pub const HPF_HZ: [f32; 3] = [80.0, 180.0, 400.0];
@@ -746,7 +908,16 @@ pub fn expressive(param: usize) -> bool {
     param < PARAM_COUNT
         && !matches!(
             param,
-            FILTER_DECAY | GLIDE | DETUNE | SPREAD | LAYER_ATTACK | LAYER_DECAY
+            FILTER_DECAY
+                | GLIDE
+                | DETUNE
+                | SPREAD
+                | LAYER_ATTACK
+                | LAYER_DECAY
+                | SWEEP_TIME
+                | SWEEP_CURVE
+                | TAIL
+                | CLICK_TIME
         )
 }
 
@@ -817,6 +988,8 @@ pub struct Patch {
     pub layers: Option<[Layer; LAYERS]>,
     /// Voz analógica (el `sh101`; ver [`Analog`]).
     pub analog: Option<Analog>,
+    /// Voz de bombo (el `kick`; ver [`Kick`]).
+    pub kick: Option<Kick>,
     /// Valores de los parámetros continuos ([`PARAMS`]).
     pub params: [f32; PARAM_COUNT],
     /// La expresión por nota: adónde va cada eje ([`AXES`]); sin ninguno,
@@ -855,6 +1028,7 @@ impl Patch {
             sub_wave: Wave::Square,
             layers: None,
             analog: None,
+            kick: None,
             params: PARAMS.map(|p| p.default),
             expr: [None; AXES],
         }
@@ -895,6 +1069,12 @@ impl Patch {
                 return Err("una voz analógica es mono y sin capas");
             }
             analog.validate()?;
+        }
+        if let Some(kick) = &self.kick {
+            if !self.mono || self.layers.is_some() || self.analog.is_some() {
+                return Err("un bombo es mono, sin capas ni voz analógica");
+            }
+            kick.validate()?;
         }
         for (value, p) in self.params.iter().zip(&PARAMS) {
             if !(p.min..=p.max).contains(value) {
@@ -1069,6 +1249,17 @@ struct Voice {
     expressive: bool,
     /// Su modulación por golpe.
     modu: Option<crate::modulation::ModVoice>,
+    /// Lo que dura el fundido de robo o corte que hace (frames).
+    fade_len: u32,
+    /// Bombo: frames desde el golpe; lo que cada golpe lee al nacer (el
+    /// barrido en frames y su curva, la cola que le queda en frames y el
+    /// click en frames), y si aún no lo ha leído.
+    kick_t: u32,
+    kick_fresh: bool,
+    kick_sweep: f32,
+    kick_curve: f32,
+    kick_hold: u32,
+    kick_click: f32,
 }
 
 impl Default for Voice {
@@ -1121,6 +1312,13 @@ impl Default for Voice {
             expr_fresh: false,
             expressive: false,
             modu: None,
+            fade_len: 1,
+            kick_t: 0,
+            kick_fresh: false,
+            kick_sweep: 1.0,
+            kick_curve: 0.0,
+            kick_hold: 0,
+            kick_click: 1.0,
         }
     }
 }
@@ -1244,6 +1442,7 @@ impl Voice {
     fn kill(&mut self, fade: u32) {
         if self.killed.is_none() {
             self.killed = Some(fade);
+            self.fade_len = fade.max(1);
         }
     }
 }
@@ -1475,6 +1674,10 @@ impl Voice {
         let patch = b.patch;
         if let Some(analog) = &patch.analog {
             self.render_analog(out, b, analog);
+            return;
+        }
+        if let Some(kick) = &patch.kick {
+            self.render_kick(out, b, kick);
             return;
         }
         let n = patch.unison as usize;
@@ -1888,6 +2091,118 @@ impl Voice {
     }
 }
 
+impl Voice {
+    /// Suma el bombo ([`Kick`]) en `out`.
+    fn render_kick(&mut self, out: &mut [f32], b: &Block, kick: &Kick) {
+        let patch = b.patch;
+        let frames = out.len() / 2;
+        let step = 1.0 / frames as f32;
+        let sr = b.sample_rate;
+        for (i, frame) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            if !self.active {
+                break;
+            }
+            let t = i as f32 * step;
+            let p = |k: usize| b.from[k] + (b.to[k] - b.from[k]) * t;
+            if self.kick_fresh {
+                // Lo que el golpe lee al nacer.
+                self.kick_fresh = false;
+                self.kick_sweep = (p(SWEEP_TIME) / 1000.0 * sr).max(1.0);
+                self.kick_curve = 12.0 * p(SWEEP_CURVE);
+                self.kick_hold = (p(TAIL) / 1000.0 * sr) as u32;
+                self.kick_click = (p(CLICK_TIME) / 1000.0 * sr).max(1.0);
+            }
+            // El gate del patrón no corta el golpe: solo suelta su
+            // modulación.
+            if self.gate != HELD {
+                if self.gate == 0 {
+                    if let Some(m) = &mut self.modu {
+                        m.release();
+                    }
+                    self.gate = HELD;
+                } else {
+                    self.gate -= 1;
+                }
+            }
+            if self.pitch != self.target {
+                self.pitch += (self.target - self.pitch) * b.glide;
+                if (self.target - self.pitch).abs() < 1e-4 {
+                    self.pitch = self.target;
+                }
+            }
+            let bend = if b.expr {
+                b.bend.0 + (b.bend.1 - b.bend.0) * t
+            } else {
+                0.0
+            };
+            let end = 440.0 * ((self.pitch + bend - 69.0) / 12.0).exp2();
+            // El barrido: de `sweep` a la nota en `sweep_t`, exponencial
+            // con la curva (normalizada: llega justo al final).
+            let u = self.kick_t as f32 / self.kick_sweep;
+            let shape = if u >= 1.0 {
+                0.0
+            } else if self.kick_curve < 1e-3 {
+                1.0 - u
+            } else {
+                let c = self.kick_curve;
+                let floor = (-c).exp();
+                ((-c * u).exp() - floor) / (1.0 - floor)
+            };
+            let hz = (end + (p(SWEEP) - end) * shape).clamp(1.0, 0.45 * sr);
+            self.kick_t = self.kick_t.saturating_add(1);
+            // El volumen: ataque, la cola entera y el decay.
+            let env = self.amp.next(&b.amp);
+            if self.amp.stage == Stage::Decay {
+                if self.kick_hold > 0 {
+                    self.kick_hold -= 1;
+                } else {
+                    self.amp.release();
+                }
+            }
+            let body = p(BODY);
+            let dt = hz as f64 / sr as f64;
+            let at = self.osc[0].phase;
+            let mut y = osc::shape(Wave::Sine, at, dt, 0.5) as f32;
+            if body > 0.0 {
+                // La triangular en fase con el seno (cruza el cero subiendo
+                // en la misma fase).
+                let tri = osc::shape(Wave::Triangle, (at + 0.75).fract(), dt, 0.5) as f32;
+                y += (tri - y) * body;
+            }
+            let next = at + dt;
+            self.osc[0].phase = next - next.floor();
+            let accent = 1.0 + patch.accent.gain * p(ACCENT) * self.accent;
+            let mut level = self.gain * accent * patch.level * p(LEVEL);
+            if b.expr {
+                level *= b.gain.0 + (b.gain.1 - b.gain.0) * t;
+            }
+            let x = y * env * level;
+            let (mut gl, mut gr) = constant_power(p(PAN));
+            if b.expr && (b.balance.0 != 0.0 || b.balance.1 != 0.0) {
+                let pan = (b.balance.0 + (b.balance.1 - b.balance.0) * t).clamp(-1.0, 1.0);
+                gl *= (1.0 - pan).min(1.0);
+                gr *= (1.0 + pan).min(1.0);
+            }
+            let (mut yl, mut yr) = (x * gl, x * gr);
+            if let Some(left) = &mut self.killed {
+                let k = *left as f32 / self.fade_len as f32;
+                yl *= k;
+                yr *= k;
+                *left = left.saturating_sub(1);
+                if *left == 0 {
+                    self.active = false;
+                }
+            }
+            frame[0] += yl;
+            frame[1] += yr;
+            if self.amp.is_idle() {
+                self.active = false;
+            }
+        }
+        let _ = kick;
+    }
+}
+
 /// Un sintetizador en una pista: sus voces y el valor de sus parámetros.
 pub struct Synth {
     voices: [Voice; POOL],
@@ -2016,6 +2331,9 @@ impl Synth {
         if let Some(analog) = &patch.analog {
             return self.analog_note_on(patch, analog, ev);
         }
+        if let Some(kick) = &patch.kick {
+            return self.kick_note_on(patch, kick, ev);
+        }
         self.born += 1;
         let born = self.born;
         let sr = self.sample_rate;
@@ -2130,6 +2448,55 @@ impl Synth {
         born
     }
 
+    /// Un golpe del bombo: con slide (`/`) y el anterior sonando, se liga
+    /// (la nota se desliza en `glide`, sin volver a atacar); si no, corta el
+    /// que suena con el fundido de `choke_ms` y empieza en otra ranura desde
+    /// cero: la fase en `phase`, el ruido del click con la misma semilla y
+    /// los filtros vacíos (todos los golpes iguales dan la misma onda).
+    fn kick_note_on(&mut self, patch: &Patch, kick: &Kick, ev: NoteEvent) -> u64 {
+        self.born += 1;
+        let born = self.born;
+        let sr = self.sample_rate;
+        self.last_pitch = Some(ev.pitch);
+        if let Some(v) = (0..POOL).find(|&v| self.voices[v].is_voice()) {
+            let voice = &mut self.voices[v];
+            if ev.slide && !voice.amp.is_idle() {
+                voice.born = born;
+                voice.key = ev.key;
+                voice.target = ev.pitch;
+                voice.gain = ev.gain;
+                voice.accent = if ev.accent { 1.0 } else { 0.0 };
+                voice.expr_goal = [0.0; AXES];
+                voice.expr_fresh = false;
+                voice.expressive = false;
+                if voice.modu.is_none() {
+                    voice.modu = ev.modu;
+                }
+                return born;
+            }
+            let choke = ((kick.choke_ms / 1000.0 * sr) as u32).max(1);
+            voice.kill(choke);
+        }
+        let slot = (0..POOL)
+            .find(|&v| !self.voices[v].active)
+            .unwrap_or_else(|| {
+                (0..POOL)
+                    .filter(|&v| !self.voices[v].is_voice())
+                    .min_by_key(|&v| self.voices[v].killed.unwrap_or(u32::MAX))
+                    .unwrap_or(0)
+            });
+        let voice = &mut self.voices[slot];
+        voice.start(patch, born, sr);
+        voice.play(&ev, born, None, sr);
+        voice.osc[0].phase = (kick.phase as f64 / 360.0).rem_euclid(1.0);
+        let mut seed = patch.seed;
+        voice.noise = Noise::new(osc::splitmix(&mut seed));
+        voice.kick_t = 0;
+        voice.kick_fresh = true;
+        voice.stamp = self.stamp;
+        born
+    }
+
     /// Suelta las notas de la tecla `key` (empiezan su release).
     pub fn note_off(&mut self, patch: &Patch, key: u8) {
         if let Some(analog) = &patch.analog {
@@ -2156,6 +2523,20 @@ impl Synth {
                 }
                 return;
             }
+        }
+        if patch.kick.is_some() {
+            // Un golpe suena entero: soltar la tecla solo acaba su cola
+            // (y suelta su modulación).
+            for voice in self.voices.iter_mut().filter(|v| v.active) {
+                if voice.key == Some(key) {
+                    voice.kick_hold = 0;
+                    voice.key = None;
+                    if let Some(m) = &mut voice.modu {
+                        m.release();
+                    }
+                }
+            }
+            return;
         }
         let free_filter = patch.filter_env.sustain == 0.0;
         for voice in self.voices.iter_mut().filter(|v| v.active) {
@@ -2285,7 +2666,11 @@ impl Synth {
                 patch,
                 from,
                 to,
-                amp: Rates::new(&patch.amp, patch.amp.decay_ms, sr, MIN_AMP_MS),
+                amp: if patch.kick.is_some() {
+                    Rates::one_shot(KICK_ATTACK_MS, to[KICK_DECAY], sr)
+                } else {
+                    Rates::new(&patch.amp, patch.amp.decay_ms, sr, MIN_AMP_MS)
+                },
                 fenv: Rates::new(&patch.filter_env, decay, sr, MIN_FILTER_MS),
                 fenv_accent: Rates::new(
                     &patch.filter_env,

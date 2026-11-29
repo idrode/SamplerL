@@ -33,6 +33,11 @@ pub enum Target {
     /// Los ciclos del LFO por compás de la voz analógica
     /// ([`super::Analog::lfo_sync`]; 0, libre): un entero.
     LfoSync,
+    /// La fase en que empieza cada golpe del bombo
+    /// ([`super::Kick::phase`], grados).
+    Phase,
+    /// El fundido del golpe cortado del bombo ([`super::Kick::choke_ms`]).
+    Choke,
 }
 
 /// Un parámetro de un preset: su nombre, adónde va, cuánto se multiplica
@@ -72,6 +77,19 @@ impl PresetParam {
                 if let Some(analog) = &mut patch.analog {
                     analog.quality = value.round() as u8;
                 }
+                if let Some(kick) = &mut patch.kick {
+                    kick.quality = value.round() as u8;
+                }
+            }
+            Target::Phase => {
+                if let Some(kick) = &mut patch.kick {
+                    kick.phase = value;
+                }
+            }
+            Target::Choke => {
+                if let Some(kick) = &mut patch.kick {
+                    kick.choke_ms = value;
+                }
             }
             Target::LfoSync => {
                 if let Some(analog) = &mut patch.analog {
@@ -92,7 +110,13 @@ impl PresetParam {
             Target::SubDiv => patch.sub_div as f32,
             Target::Voices => patch.voices as f32,
             Target::Hpf => patch.analog.map_or(0.0, |a| a.hpf as f32),
-            Target::Quality => patch.analog.map_or(1.0, |a| a.quality as f32),
+            Target::Quality => patch
+                .analog
+                .map(|a| a.quality)
+                .or(patch.kick.map(|k| k.quality))
+                .map_or(1.0, |q| q as f32),
+            Target::Phase => patch.kick.map_or(0.0, |k| k.phase),
+            Target::Choke => patch.kick.map_or(0.0, |k| k.choke_ms),
             Target::LfoSync => patch.analog.map_or(0.0, |a| a.lfo_sync as f32),
         };
         value / self.scale
