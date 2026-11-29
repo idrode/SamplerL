@@ -1068,3 +1068,20 @@ en «Mejoras sueltas» de [docs/ESTADO.md](ESTADO.md).
     4. ✅ **Formant**: ya existía por corte y por paso; la pista sigue ahora
        la misma regla (también en golpes sin pitch).
     5. ✅ **Chorus** (opcional), con la línea del flanger.
+34. ✅ **Arpegiador** (pedido por el usuario): `arp(notas, {...})`, una
+    función de Lua que convierte un acorde en un patrón de `melody` al
+    cargar el script, pura y determinista (sin azar salvo `modo = "azar"`
+    con `semilla`), sin tocar el motor. Detalle y decisiones en
+    «Arpegiador» de [docs/ESTADO.md](ESTADO.md).
+    1. ✅ **Modelo**: notas con octava leídas con el lector de `melody`.
+    2. ✅ **Modos**: `sube`, `baja`, `sube_baja`, `baja_sube` (y `_sin`),
+       `orden`, `converge`, `diverge` y `azar`; octavas por ciclo o por
+       nota; `unicas`.
+    3. ✅ **Ritmo y gate**: `div` sobre la rejilla de semicorcheas, `gate`
+       en pasos o `"legato"`, `swing` como `pista:swing`, `acento`,
+       `silencios`, `inicio`, `por_paso` y `largo`.
+    4. ✅ **Registro, validación y errores** con la línea.
+    5. ✅ **Integración**: `melody` lo acepta en todas las pistas con notas.
+    6. ✅ **Guía y recetas**.
+    7. ⏳ **En vivo por MIDI**: sin hacer (toca el motor de forma no
+       trivial); diseño y coste en «Arpegiador» de [docs/ESTADO.md](ESTADO.md).

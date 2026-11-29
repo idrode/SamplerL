@@ -111,6 +111,9 @@ la sección 4 (con sus parámetros, rangos y un ejemplo cada una).
 - `sh101{...}`, un monosynth de bajo y lead como el SH-101: sierra y pulso,
   sub, ruido, un ladder que autooscila, una sola envolvente, LFO,
   portamento y legato con prioridad a la última nota.
+- `arp(notas, {...})`, un arpegiador que convierte un acorde en un patrón
+  de `melody` al cargar, siempre igual: diez modos, octavas, figura,
+  gate o legato, swing, acentos y silencios.
 - `kick{...}`, un bombo sintetizado: un seno con barrido de pitch, click,
   saturación sin aliasing audible y paso bajo; mono, cada golpe igual que
   el anterior y sin clics al cortarlo, con cuatro sonidos de partida.
@@ -5973,6 +5976,154 @@ track("bd", kick{ preset = "techno" }):steps("x . . .  xr4 . . .  x . . .  x . x
 cada golpe al nacer (con una curva, el valor del momento del golpe); los
 demás se mueven también dentro de un golpe. El paso alto contra la continua
 es fijo. Un `drive` alto con `quality = 1` pliega (ver arriba).
+
+### Arpegios (arp)
+
+`arp(notas, opciones)` convierte unas notas en un patrón para `melody`.
+Se calcula al cargar el script y sin azar: la misma llamada da siempre las
+mismas notas, y `tostring(arp(...))` te dice cuáles (es el texto que
+escribirías a mano: `"c3 d#3 g3 c3 ..."`). Vale en cualquier pista con
+notas: los synths (`sh101`, `sub`, `subharm`, `acid`), un instrumento de
+samples y una pista de cortes. La tabla de modos y la de opciones están en
+[`arp`](#arpnotas--opciones).
+
+**Un acorde menor en un sh101**, ligado para que el glide en `auto` lo
+deslice:
+
+```lua
+-- 31-arp-sh101.lua
+bpm(124)
+local amen = sample("amen.wav"):slice(8)
+track("drums", amen)
+  :steps("1 . . .  3 . . .  1 . 1 .  3 . . .")
+  :gain(0.5)
+
+-- Do menor en un sh101: sube y baja por dos octavas en semicorcheas,
+-- ligado (gate = "legato"): con glide_mode = "auto", cada nota se desliza
+-- hasta la siguiente. Una de cada tres, más fuerte (las otras, a 0,6), y
+-- algo de swing en las pares.
+local bass = sh101{
+  saw = 0.8, cutoff = 700, res = 0.6, env_amt = 0.4, s = 0.5,
+  glide = 40, glide_mode = "auto",
+}
+track("arp", bass)
+  :melody(arp("c2 eb2 g2", {
+    modo = "sube_baja_sin", oct = 2, div = "1/16", gate = "legato",
+    acento = "x . .", acento_vol = 0.6, swing = 56,
+  }))
+  :gain(0.9)
+```
+
+**El mismo acorde, con cuatro notas, en un subharm**, de los extremos al
+centro y con un hueco:
+
+```lua
+-- 32-arp-subharm.lua
+bpm(110)
+local sh = subharm{
+  o1 = { div = 1, rdiv = 4, pan = -0.4 },
+  s1 = { div = 2, rdiv = 3, pan = 0.4, level = 0.6 },
+  cutoff = 1400, res = 0.4,
+}
+-- Un acorde de cuatro notas, de los extremos al centro, en corcheas que
+-- suenan la mitad de su tiempo; la cuarta de cada cuatro, en silencio.
+track("sh", sh)
+  :melody(arp("c3 eb3 g3 bb3", {
+    modo = "converge", div = "1/8", gate = 0.5, silencios = "x x x .",
+  }))
+```
+
+**Un corte tocado como arpegio.** En una pista de cortes, C4 es el corte
+tal cual; las demás notas lo suben o lo bajan:
+
+```lua
+-- 33-arp-corte.lua
+bpm(170)
+local amen = sample("amen.wav"):slice(8)
+track("drums", amen):steps("1 . . .  . . 1 .  . . . .  . . . ."):gain(0.5)
+
+-- Un corte tocado como arpegio: en una pista de cortes, C4 es el corte 1
+-- tal cual. Aquí, la caja del break; con un sample de voz, una sílaba.
+-- En los cortes no hay !: el acento es de volumen (acento_vol).
+track("voz", amen:slice_at(3))
+  :melody(arp("c4 eb4 g4 bb4", {
+    modo = "diverge", div = "1/16", acento = "x . . .", acento_vol = 0.5,
+  }))
+  :gain(0.45)
+```
+
+**Cómo se reparte en el tiempo.** Cada nota ocupa `div` pasos de la rejilla
+(siempre de semicorcheas): `"1/16"` uno, `"1/8"` dos, `"3/16"` tres,
+`"1/4"` cuatro. Lo que no cae en la rejilla (los tresillos, `"1/12"`) es un
+error que te dice la figura más cercana que sí cae. `gate` es la parte de
+esos pasos que suena, redondeada a pasos enteros (con `"1/8"` y `gate =
+0.5`, un paso de cada dos); con `"1/16"` no hay nada más corto que un paso,
+así que para notas más cortas, el decay del instrumento. `gate = "legato"`
+alarga cada nota hasta la siguiente y la liga con `/`. El patrón tiene los
+pasos de la pista (`largo` para otro número; si no coincide con la pista,
+error); el arpegio se repite hasta llenarlos.
+
+**Ritmo y dinámica.** `swing` retrasa las notas pares como `pista:swing`
+(con semicorcheas, es exactamente lo mismo). `acento = "x . . x"` y
+`silencios = "x x . x"` van por posición de nota y se repiten; un silencio
+gasta su nota. El acento es `!` en los synths (el acid lo nota más; el
+`sh101` no tiene accent: usa `acento_vol`), o, con `acento_vol`, el volumen
+de las notas sin acento (vale en todas las pistas). `por_paso = { "", "@0.5" }`
+pone un sufijo de `melody` a cada nota, por posición.
+
+#### Paso a paso
+
+Los modos con el mismo acorde: cambia `"sube"` por `"baja"`, `"sube_baja"`,
+`"converge"`... (la tabla está en [`arp`](#arpnotas--opciones)):
+
+```lua
+bpm(124)
+track("a", synth("acid", { cutoff = 600, res = 0.6 }))
+  :melody(arp("c3 eb3 g3", { modo = "sube", oct = 2 }))
+```
+
+En corcheas y con la mitad de gate; luego prueba `gate = "legato"`:
+
+```lua
+bpm(124)
+track("a", synth("acid", { cutoff = 600, res = 0.6 }))
+  :melody(arp("c3 eb3 g3 bb3", { modo = "sube_baja_sin", div = "1/8", gate = 0.5 }))
+```
+
+Swing y acentos (en el acid, el acento abre el filtro):
+
+```lua
+bpm(124)
+track("a", synth("acid", { cutoff = 500, res = 0.7, envmod = 0.6 }))
+  :melody(arp("c3 eb3 g3", { oct = 2, swing = 62, acento = "x . . x . ." }))
+```
+
+El mismo arpegio en un sub (una octava abajo) y en un subharm:
+
+```lua
+bpm(110)
+local a = arp("c2 eb2 g2", { modo = "sube_baja", div = "1/8" })
+track("sub", synth("sub", { tone = 300 })):melody(a)
+track("sh", subharm{ o1 = { div = 1, rdiv = 4 }, cutoff = 1200 }):melody(a)
+```
+
+Al azar, pero siempre el mismo con la misma semilla (sin `semilla`, error):
+
+```lua
+bpm(124)
+track("a", synth("acid")):melody(arp("c3 d3 eb3 g3 bb3", { modo = "azar", semilla = 7 }))
+```
+
+**Límites.** La rejilla es de semicorcheas: sin tresillos y sin notas más
+cortas que un paso. Las notas llevan su octava (el arpegio no sabe la raíz
+de la pista); no hay acordes por nombre (`"Cm7"`) ni grados de `key()` en la
+entrada. Una nota que pasa de MIDI 127 con `oct` es un error, y una que se
+aleja más de ±36 semitonos de la raíz del instrumento, el error de
+`melody`. Los efectos por paso de los cortes (`{lp=800}`) no valen en
+`melody`, y por eso tampoco en `por_paso`. Lo que genera no está escrito en
+el código: el resaltado en vivo no lo marca y el piano roll no lo edita.
+Las opciones no admiten `ramp()` ni `lfo()` (se calcula al cargar). No hay
+arpegiador en vivo por MIDI (ver «Ideas»).
 
 ### Tocar con expresión por nota (MPE)
 
