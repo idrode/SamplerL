@@ -12,9 +12,23 @@
 use super::filter::warp;
 use super::fm::{Fm, MAX_FEEDBACK, MAX_INDEX, OPS};
 use super::{
-    ACCENT, Block, CUTOFF, FEEDBACK, FilterMode, LEVEL, OP_FINE, OP_LEVEL, PAN, Voice,
-    constant_power, sin_cycles,
+    ACCENT, Block, CUTOFF, FEEDBACK, FilterMode, LEVEL, LFO_PITCH, LFO_RATE, OP_FINE, OP_LEVEL,
+    PAN, Voice, constant_power, sin_cycles,
 };
+
+/// El nivel de un operador con la velocidad `v` (el volumen de la nota, de
+/// 0 a 4) y su sensibilidad `vel`: con 0, igual con cualquiera; con 1, el
+/// nivel la sigue (`@0.5` lo deja a la mitad).
+pub fn velocity_scale(vel: f32, v: f32) -> f32 {
+    1.0 - vel * (1.0 - v)
+}
+
+/// El nivel de un operador en la nota `note` con su seguimiento de
+/// teclado `key`: con 1, la mitad por cada octava por encima de C4 (y el
+/// doble por cada una por debajo, como mucho el doble).
+pub fn key_scale(key: f32, note: f32) -> f32 {
+    (-(key * (note - 60.0) / 12.0)).exp2().min(2.0)
+}
 
 /// Lo que se apaga un operador cerca de Nyquist: suena entero hasta el 40 %
 /// de la frecuencia de muestreo (la de dentro, con `quality = 2`) y se calla
@@ -33,6 +47,20 @@ impl Voice {
         let step = 1.0 / frames as f32;
         let sr = b.sample_rate;
         let rate = sr;
+        // Lo que no cambia en el bloque: la velocidad, el teclado (con la
+        // altura del principio del bloque) y el fino, en sus dos extremos.
+        let v = self.gain;
+        let mut scale = [0.0f32; OPS];
+        let mut fine = [(1.0f32, 1.0f32); OPS];
+        for k in 0..n {
+            let op = &fm.ops[k];
+            scale[k] = velocity_scale(op.vel, v) * key_scale(op.key, self.pitch);
+            fine[k] = (
+                (b.from[OP_FINE[k]] / 1200.0).exp2(),
+                (b.to[OP_FINE[k]] / 1200.0).exp2(),
+            );
+        }
+        let vib_frames = fm.vib_delay_ms / 1000.0 * sr;
         for (i, frame) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             if !self.active {
                 break;
@@ -46,12 +74,34 @@ impl Voice {
                     self.gate -= 1;
                 }
             }
+            if self.pitch != self.target {
+                self.pitch += (self.target - self.pitch) * b.glide;
+                if (self.target - self.pitch).abs() < 1e-4 {
+                    self.pitch = self.target;
+                }
+            }
             let bend = if b.expr {
                 b.bend.0 + (b.bend.1 - b.bend.0) * t
             } else {
                 0.0
             };
-            let note = self.pitch + bend;
+            // El vibrato: un seno de `vib_hz`, `vib_prof` semitonos, que
+            // sube desde 0 en `vib_ret` ms.
+            let depth = p(LFO_PITCH);
+            let vib = if depth > 0.0 {
+                let ramp = if vib_frames > 0.0 {
+                    (self.fm_frames as f32 / vib_frames).min(1.0)
+                } else {
+                    1.0
+                };
+                let next = self.lfo_phase + p(LFO_RATE) as f64 / sr as f64;
+                self.lfo_phase = next - next.floor();
+                sin_cycles(self.lfo_phase as f32) * depth * ramp
+            } else {
+                0.0
+            };
+            self.fm_frames = self.fm_frames.saturating_add(1);
+            let note = self.pitch + bend + vib;
             let base = 440.0 * ((note - 69.0) / 12.0).exp2();
             // Nivel y frecuencia de cada operador en esta muestra.
             let mut level = [0.0f32; OPS];
@@ -59,10 +109,13 @@ impl Voice {
             for k in 0..n {
                 let op = &fm.ops[k];
                 let env = self.op_env[k].next(&b.fm_rates[k]);
-                let hz = op.fixed.unwrap_or(base * op.ratio) * (p(OP_FINE[k]) / 1200.0).exp2();
+                let hz =
+                    op.fixed.unwrap_or(base * op.ratio) * (fine[k].0 + (fine[k].1 - fine[k].0) * t);
                 let carrier = algo.carriers & (1 << k) != 0;
-                let scale = if carrier { 1.0 } else { MAX_INDEX };
-                level[k] = p(OP_LEVEL[k]) * env * scale * nyquist_gain(hz, rate);
+                let index = if carrier { 1.0 } else { MAX_INDEX };
+                // El índice, como mucho el máximo (la velocidad sube de 1).
+                let amount = (p(OP_LEVEL[k]) * scale[k]).min(1.0);
+                level[k] = amount * env * index * nyquist_gain(hz, rate);
                 dt[k] = (hz / rate) as f64;
             }
             let fb = p(FEEDBACK) * MAX_FEEDBACK;

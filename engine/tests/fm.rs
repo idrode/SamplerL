@@ -329,3 +329,175 @@ fn extreme_settings_stay_finite_and_nothing_passes_nyquist() {
         "se calla por encima de Nyquist"
     );
 }
+
+fn peak(y: &[f32]) -> f32 {
+    y.iter().fold(0.0f32, |m, v| m.max(v.abs()))
+}
+
+#[test]
+fn velocity_and_key_tracking_scale_the_level_as_defined() {
+    let p = steady(0.0, 1.0, 1.0);
+    let at = |p: &Patch, ev: NoteEvent| peak(&render(p, &[(0, ev)], ms(200.0))[ms(50.0)..]);
+    let full = at(&p, held(60.0));
+    let half = at(
+        &p,
+        NoteEvent {
+            gain: 0.5,
+            ..held(60.0)
+        },
+    );
+    assert!((half / full - 0.5).abs() < 0.01, "vel 1: {}", half / full);
+    let mut deaf = p;
+    set(&mut deaf, "vel1", 0.0);
+    let half = at(
+        &deaf,
+        NoteEvent {
+            gain: 0.5,
+            ..held(60.0)
+        },
+    );
+    assert!((half / full - 1.0).abs() < 0.01, "vel 0: {}", half / full);
+    let mut some = p;
+    set(&mut some, "vel1", 0.5);
+    let half = at(
+        &some,
+        NoteEvent {
+            gain: 0.5,
+            ..held(60.0)
+        },
+    );
+    assert!(
+        (half / full - 0.75).abs() < 0.01,
+        "vel 0,5: {}",
+        half / full
+    );
+    // Teclado: con 1, una octava por encima de C4 suena a la mitad; una por
+    // debajo, al doble (con el nivel 0,4 para no pasar del máximo).
+    let mut keyed = p;
+    set(&mut keyed, "tecla1", 1.0);
+    set(&mut keyed, "nivel1", 0.4);
+    let c4 = at(&keyed, held(60.0));
+    assert!((at(&keyed, held(72.0)) / c4 - 0.5).abs() < 0.01);
+    assert!((at(&keyed, held(48.0)) / c4 - 2.0).abs() < 0.02);
+    // En un modulador, la velocidad cambia el brillo, no el volumen.
+    let mut bright = steady(4.0, 1.0, 1.0);
+    set(&mut bright, "vel1", 0.0);
+    set(&mut bright, "vel2", 1.0);
+    let c = |gain: f32| {
+        let y = render(
+            &bright,
+            &[(
+                0,
+                NoteEvent {
+                    gain,
+                    ..held(note_375())
+                },
+            )],
+            ms(300.0),
+        );
+        centroid(&y[ms(100.0)..ms(100.0) + 4096])
+    };
+    assert!(c(1.0) > c(0.3) * 1.3, "{} frente a {}", c(1.0), c(0.3));
+}
+
+#[test]
+fn the_oldest_voice_is_stolen() {
+    let mut p = steady(0.0, 1.0, 1.0);
+    set(&mut p, "voices", 2.0);
+    // Tres notas sostenidas a 300, 500 y 700 Hz: con dos voces, la primera
+    // se va (con el fundido de robo) al llegar la tercera.
+    let note = |hz: f64| (69.0 + 12.0 * (hz / 440.0).log2()) as f32;
+    let notes = [
+        (0, held(note(300.0))),
+        (ms(50.0), held(note(500.0))),
+        (ms(100.0), held(note(700.0))),
+    ];
+    let y = render(&p, &notes, ms(300.0));
+    let seg = &y[ms(150.0)..ms(290.0)];
+    assert!(amplitude(seg, 300.0) < 0.01, "la más antigua se ha ido");
+    assert!(amplitude(seg, 500.0) > 0.3 && amplitude(seg, 700.0) > 0.3);
+    let mut s = synth::Synth::new(RATE);
+    for (_, ev) in notes {
+        s.note_on(&p, ev);
+    }
+    assert_eq!(s.voices(), 2);
+    // Y con ocho, ocho a la vez.
+    let p8 = steady(0.0, 1.0, 1.0);
+    let mut s = synth::Synth::new(RATE);
+    for k in 0..12 {
+        s.note_on(&p8, held(48.0 + k as f32));
+    }
+    assert_eq!(s.voices(), 8);
+}
+
+#[test]
+fn a_tied_note_glides_and_the_vibrato_waits() {
+    let mut p = steady(0.0, 1.0, 1.0);
+    set(&mut p, "voices", 1.0);
+    set(&mut p, "glide", 200.0);
+    let slide = NoteEvent {
+        slide: true,
+        ..held(72.0)
+    };
+    let y = render(&p, &[(0, held(60.0)), (ms(100.0), slide)], ms(500.0));
+    let f = |from: f32| {
+        let seg = &y[ms(from)..ms(from + 30.0)];
+        let c = seg.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+        c as f32 / 0.03
+    };
+    let (start, mid, end) = (f(50.0), f(150.0), f(450.0));
+    assert!((start - 261.6).abs() < 40.0, "{start}");
+    assert!(
+        mid > start + 40.0 && mid < end - 40.0,
+        "{start} {mid} {end}"
+    );
+    assert!((end - 523.3).abs() < 40.0, "{end}");
+    // Vibrato de un semitono que tarda 300 ms en llegar: al principio,
+    // casi quieto.
+    let mut v = steady(0.0, 1.0, 1.0);
+    set(&mut v, "vib_hz", 6.0);
+    set(&mut v, "vib_prof", 1.0);
+    set(&mut v, "vib_ret", 300.0);
+    let y = render(&v, &[(0, held(69.0))], ms(1200.0));
+    let spread = |from: f32| {
+        let seg = &y[ms(from)..ms(from + 60.0)];
+        let c: Vec<f32> = seg
+            .windows(2)
+            .enumerate()
+            .filter(|(_, w)| w[0] < 0.0 && w[1] >= 0.0)
+            .map(|(i, w)| i as f32 + -w[0] / (w[1] - w[0]))
+            .collect();
+        let periods: Vec<f32> = c.windows(2).map(|w| w[1] - w[0]).collect();
+        let lo = periods.iter().cloned().fold(f32::MAX, f32::min);
+        let hi = periods.iter().cloned().fold(0.0, f32::max);
+        hi - lo
+    };
+    let (early, late) = (spread(0.0), spread(900.0));
+    assert!(early < late / 3.0, "al empezar {early}, después {late}");
+    // Un semitono a 440 Hz: el periodo va de 107 a 113 muestras.
+    assert!(late > 4.0, "con vibrato: {late}");
+}
+
+#[test]
+fn a_live_change_does_not_click() {
+    // Una portadora a 220 Hz; a mitad, otro patch con el nivel a 0,2 y el
+    // fino a +50 cents: el cambio se suaviza (5 ms), sin saltos.
+    let a = steady(0.0, 1.0, 1.0);
+    let mut b = a;
+    set(&mut b, "nivel1", 0.2);
+    set(&mut b, "fino1", 50.0);
+    let mut s = synth::Synth::new(RATE);
+    s.note_on(&a, held(57.0));
+    let clock = synth::SongClock::stopped(RATE as f64 / 8.0, 2 * RATE as u64);
+    let mut out = vec![0.0f32; 2 * ms(200.0)];
+    let (x, y) = out.split_at_mut(2 * ms(100.0));
+    s.mix_into(x, &a, &NO_CURVES, &clock);
+    s.mix_into(y, &b, &NO_CURVES, &clock);
+    let l = left(&out);
+    let natural = std::f32::consts::TAU * 233.0 / RATE as f32 * fm::LEVEL_OUT;
+    let jump = l[ms(99.0)..ms(110.0)]
+        .windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0.0f32, f32::max);
+    assert!(jump < 1.2 * natural, "salto {jump}, natural {natural}");
+}

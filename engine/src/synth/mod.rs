@@ -1393,6 +1393,8 @@ struct Voice {
     /// que tiene realimentación.
     op_env: [Env; fm::OPS],
     fb_hist: [f32; 2],
+    /// FM: frames desde la nota (el retraso del vibrato).
+    fm_frames: u32,
 }
 
 impl Default for Voice {
@@ -1455,6 +1457,7 @@ impl Default for Voice {
             kick_note: KickNote::default(),
             op_env: [Env::default(); fm::OPS],
             fb_hist: [0.0; 2],
+            fm_frames: 0,
         }
     }
 }
@@ -1530,6 +1533,7 @@ impl Voice {
         for env in &mut self.op_env {
             env.trigger();
         }
+        self.fm_frames = 0;
         // Las capas suenan con la nota y su compás virtual empieza aquí.
         self.layer_fresh = true;
         self.virtual_pos = 0;
