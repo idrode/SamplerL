@@ -215,3 +215,211 @@ fn the_core_params_of_the_kick_are_in_the_table() {
         assert_eq!(synth::PARAMS[k].name, name);
     }
 }
+
+/// Las subidas por el cero de `y` (con interpolación lineal), en frames.
+fn rising(y: &[f32]) -> Vec<f64> {
+    y.windows(2)
+        .enumerate()
+        .filter(|(_, w)| w[0] < 0.0 && w[1] >= 0.0)
+        .map(|(i, w)| i as f64 + (-w[0] / (w[1] - w[0])) as f64)
+        .collect()
+}
+
+/// La frecuencia media entre `from` y `to` (frames), por los cruces.
+fn frequency(y: &[f32], from: usize, to: usize) -> f64 {
+    let c = rising(&y[from..to]);
+    let periods = (c.len() - 1) as f64;
+    periods * RATE as f64 / (c[c.len() - 1] - c[0])
+}
+
+fn hz(note: f32) -> f64 {
+    440.0 * ((note as f64 - 69.0) / 12.0).exp2()
+}
+
+#[test]
+fn the_final_frequency_is_the_note() {
+    for note in [31.0, 36.0, 43.0, 24.0] {
+        let mut p = kick();
+        set(&mut p, "decay", 1500.0);
+        set(&mut p, "click", 0.0);
+        set(&mut p, "drive", 0.0);
+        let y = render(&p, &[(0, hit(note))], ms(700.0));
+        let f = frequency(&y, ms(150.0), ms(650.0));
+        let cents = 1200.0 * (f / hz(note)).log2();
+        assert!(
+            cents.abs() < 3.0,
+            "nota {note}: {f:.2} Hz ({cents:+.1} cents)"
+        );
+    }
+}
+
+#[test]
+fn the_sweep_starts_at_sweep_and_lands_on_the_note_in_sweep_t() {
+    // Recto (curva 0) y largo: la frecuencia de cada periodo sigue la recta
+    // de 400 Hz a la nota en 200 ms; después, la nota.
+    let mut p = plain();
+    set(&mut p, "sweep", 400.0);
+    set(&mut p, "sweep_t", 200.0);
+    set(&mut p, "sweep_curve", 0.0);
+    set(&mut p, "decay", 2000.0);
+    let y = render(&p, &[(0, hit(31.0))], ms(500.0));
+    let end = hz(31.0);
+    let c = rising(&y);
+    let expected = |t: f64| {
+        let u = (t / 0.2).min(1.0);
+        end + (400.0 - end) * (1.0 - u)
+    };
+    for w in c.windows(2) {
+        let mid = 0.5 * (w[0] + w[1]) / RATE as f64;
+        let f = RATE as f64 / (w[1] - w[0]);
+        let want = expected(mid);
+        assert!(
+            (f / want - 1.0).abs() < 0.03,
+            "a {:.1} ms: {f:.1} Hz, se esperaba {want:.1}",
+            1000.0 * mid
+        );
+    }
+    // El primer periodo, cerca de `sweep`.
+    let first = RATE as f64 / (c[1] - c[0]);
+    assert!(first > 350.0, "empieza en {first:.0} Hz");
+    // Con la curva, cae antes (a mitad del barrido ya está más abajo).
+    let mut curved = p;
+    set(&mut curved, "sweep_curve", 1.0);
+    let z = render(&curved, &[(0, hit(31.0))], ms(500.0));
+    let half = frequency(&z, ms(80.0), ms(120.0));
+    assert!(
+        half < expected(0.1) * 0.7,
+        "con curva, a 100 ms: {half:.0} Hz"
+    );
+    // Y en los dos, al acabar, la nota.
+    for y in [&y, &z] {
+        let f = frequency(y, ms(220.0), ms(480.0));
+        assert!((f / end - 1.0).abs() < 0.003, "al final {f:.2} Hz");
+    }
+}
+
+#[test]
+fn sweep_equal_to_the_note_is_a_plain_sine() {
+    let mut p = plain();
+    set(&mut p, "sweep", hz(31.0) as f32);
+    set(&mut p, "sweep_t", 1.0);
+    let y = render(&p, &[(0, hit(31.0))], ms(300.0));
+    assert!(y.iter().all(|v| v.is_finite()));
+    let f = frequency(&y, ms(5.0), ms(250.0));
+    assert!((f / hz(31.0) - 1.0).abs() < 0.002, "{f:.2} Hz");
+}
+
+/// El pico de |y| en `[at, at + 25 ms)` (más de un periodo de la nota).
+fn window_peak(y: &[f32], at: usize) -> f32 {
+    y[at..at + ms(25.0)]
+        .iter()
+        .fold(0.0f32, |m, v| m.max(v.abs()))
+}
+
+fn db(x: f32) -> f32 {
+    20.0 * x.log10()
+}
+
+#[test]
+fn the_decay_falls_60_db_in_its_time() {
+    for decay in [80.0, 320.0, 1200.0] {
+        let mut p = plain();
+        set(&mut p, "decay", decay);
+        let y = render(&p, &[(0, hit(31.0))], ms(decay + 200.0));
+        let start = window_peak(&y, 0);
+        let at = window_peak(&y, ms(decay));
+        let fall = db(at) - db(start);
+        assert!(
+            (-62.0..-55.0).contains(&fall),
+            "decay {decay} ms: {fall:.1} dB"
+        );
+        // A mitad de camino, la mitad en dB (exponencial pura).
+        let half = db(window_peak(&y, ms(decay / 2.0))) - db(start);
+        assert!(
+            (-33.0..-26.0).contains(&half),
+            "decay {decay}: {half:.1} dB"
+        );
+    }
+}
+
+#[test]
+fn the_tail_holds_the_level_before_the_decay() {
+    let mut p = plain();
+    set(&mut p, "decay", 100.0);
+    set(&mut p, "tail", 150.0);
+    let y = render(&p, &[(0, hit(31.0))], ms(400.0));
+    let start = window_peak(&y, 0);
+    let held = window_peak(&y, ms(120.0));
+    assert!(
+        db(held) - db(start) > -0.5,
+        "sostenido: {}",
+        db(held) - db(start)
+    );
+    let after = window_peak(&y, ms(250.0));
+    assert!(db(after) - db(start) < -55.0);
+}
+
+#[test]
+fn every_hit_starts_at_its_phase() {
+    let start = |phase: f32| {
+        let mut p = plain();
+        set(&mut p, "phase", phase);
+        let y = render(&p, &[(0, hit(31.0))], ms(10.0));
+        (y[0], y[ms(0.5)])
+    };
+    let (first, early) = start(0.0);
+    assert_eq!(first, 0.0);
+    // A 0,5 ms, el seno de 49 Hz apenas ha subido (sen 9° ≈ 0,15).
+    assert!((0.0..0.12).contains(&early), "en el cero: {early}");
+    let (_, early) = start(90.0);
+    assert!(early > 0.4, "en el pico: {early}");
+    let (_, early) = start(270.0);
+    assert!(early < -0.4, "abajo: {early}");
+}
+
+#[test]
+fn body_adds_odd_harmonics_and_stays_in_phase() {
+    let third = |body: f32| {
+        let mut p = plain();
+        set(&mut p, "body", body);
+        set(&mut p, "decay", 2000.0);
+        let y = render(&p, &[(0, hit(31.0))], ms(400.0));
+        // La tercera armónica (147 Hz) en un trozo de la cola, por DFT.
+        let seg = &y[ms(100.0)..ms(300.0)];
+        let f = 3.0 * hz(31.0);
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        let n = seg.len() as f64;
+        for (i, v) in seg.iter().enumerate() {
+            let a = std::f64::consts::TAU * f * i as f64 / RATE as f64;
+            let hann = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n).cos();
+            re += hann * *v as f64 * a.cos();
+            im += hann * *v as f64 * a.sin();
+        }
+        ((re * re + im * im).sqrt() / seg.len() as f64, y[0])
+    };
+    let (clean, first) = third(0.0);
+    let (bodied, first_bodied) = third(1.0);
+    assert!(bodied > 20.0 * clean, "{bodied} frente a {clean}");
+    assert_eq!(first, 0.0);
+    assert!(first_bodied.abs() < 1e-6, "en fase: {first_bodied}");
+}
+
+#[test]
+fn velocity_and_accent_scale_the_hit() {
+    let p = plain();
+    let peak = |ev: NoteEvent| {
+        let y = render(&p, &[(0, ev)], ms(100.0));
+        y.iter().fold(0.0f32, |m, v| m.max(v.abs()))
+    };
+    let full = peak(hit(31.0));
+    let soft = peak(NoteEvent {
+        gain: 0.5,
+        ..hit(31.0)
+    });
+    let accent = peak(NoteEvent {
+        accent: true,
+        ..hit(31.0)
+    });
+    assert!((soft / full - 0.5).abs() < 1e-3);
+    assert!((accent / full - 1.4).abs() < 1e-3);
+}
