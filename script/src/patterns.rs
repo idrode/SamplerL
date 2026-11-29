@@ -320,7 +320,8 @@ pub fn notes(text: &str, root: i32, key: Option<Key>) -> Result<String, String> 
 /// Las llaves de un paso en `melody`: solo las entienden los cortes.
 pub const BRACES_IN_MELODY: &str = "los efectos entre llaves ({lp=800}) solo valen en steps(\"...\") de \
      una pista de cortes, no en melody() ni en un instrumento: usa los efectos de la pista (:fx); \
-     en melody() solo va el sub de la nota de un sintetizador ({sub=0.5})";
+     en melody() solo va el sub de la nota de un sintetizador ({sub=0.5}) y, en un bombo o un FM, \
+     su paso bajo por nota ({cutoff=800})";
 
 pub fn note_step(token: &str, root: Option<i32>, key: Option<Key>) -> Result<String, String> {
     if token == "." || token == engine::notation::HOLD {

@@ -477,6 +477,22 @@ error con la línea y sigue sonando lo anterior; portable (Rust puro).
    cede por patrón) y un «Paso a paso» en la guía. Detalle y decisiones en
    «Después: el kick» de [docs/ESTADO.md](ESTADO.md).
 
+8. ✅ **fm** (después, a petición): `fm{...}` (o `synth("fm", {...})`),
+   síntesis por modulación de fase con un seno propio portable (el mismo
+   resultado bit a bit en x86_64 y ARM64): hasta cuatro operadores con
+   `ratio`, `fino`, `fijo` (frecuencia fija), `nivel` (volumen o índice de
+   modulación, hasta 8 radianes), su envolvente, `vel` y `tecla`; siete
+   algoritmos con sus dibujos en la guía; realimentación (`fb`) con la
+   media de las dos últimas salidas; polifónico (8 voces, roba la más
+   antigua; con `voices = 1`, mono con legato y glide), vibrato con
+   retraso, paso bajo, `level` y `pan`; `quality = 2` contra el aliasing
+   (medido); el nivel y el fino de cada operador y la realimentación,
+   automatizables; por nota, su paso bajo; seis sonidos de partida
+   (`preset = "piano_e"`, `"campana"`, `"metal"`, `"marimba"`, `"bajo"`,
+   `"pad"`). Tres recetas (piano eléctrico, campana, bajo) y un «Paso a
+   paso» en la guía. Detalle y decisiones en «Después: el fm» de
+   [docs/ESTADO.md](ESTADO.md).
+
 Queda para después, sobre el mismo núcleo: pads (polifónico con unison,
 ataque y release largos) y wavetable.
 

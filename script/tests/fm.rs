@@ -200,7 +200,7 @@ fn fm_errors_say_the_line() {
         ("fm{ a1 = lfo(1, 0, 10) }", "a1 no admite ramp() ni lfo()"),
         (
             "fm{ preset = \"organo\" }",
-            "preset es \"piano_e\", \"campana\" o \"metal\"",
+            "preset es \"piano_e\", \"campana\", \"metal\", \"marimba\", \"bajo\" o \"pad\"",
         ),
         ("fm{ wave = \"saw\" }", "clave desconocida \"wave\""),
         (

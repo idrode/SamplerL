@@ -1916,7 +1916,8 @@ pub const FUNCTIONS: &[Function] = &[
               (`cutoff`), `level` y `pan`. Por paso, `!` (accent), `/` (ligada) y \
               la velocidad (`@`), que mueve el nivel de cada operador según su \
               `vel`. `preset` parte de un sonido (`\"piano_e\"`, `\"campana\"`, \
-              `\"metal\"`) y lo demás de la tabla manda sobre él.",
+              `\"marimba\"`, `\"bajo\"`, `\"metal\"`, `\"pad\"`) y lo demás de la \
+              tabla manda sobre él.",
         params: &[Param {
             name: "opciones",
             description: "tabla con sus parámetros (ver abajo)",
@@ -5174,10 +5175,10 @@ pub const FM_PARAMS: &[FxParam] = &[
     },
     FxParam {
         name: "preset",
-        description: "un sonido de partida: `piano_e` (piano eléctrico), `campana` o `metal` (percusión metálica con frecuencias fijas); lo demás de la tabla manda sobre él",
+        description: "un sonido de partida: `piano_e` (piano eléctrico), `campana`, `marimba`, `bajo` (bajo FM metálico, mono), `metal` (percusión metálica con frecuencias fijas) o `pad` (un pad que evoluciona); lo demás de la tabla manda sobre él",
         default: Some("ninguno"),
-        valid: "`\"piano_e\"`, `\"campana\"` o `\"metal\"`",
-        values: &["piano_e", "campana", "metal"],
+        valid: "`\"piano_e\"`, `\"campana\"`, `\"metal\"`, `\"marimba\"`, `\"bajo\"` o `\"pad\"`",
+        values: &["piano_e", "campana", "metal", "marimba", "bajo", "pad"],
         template: "preset = \"${campana}\"",
         automate: Auto::No(DISCRETE),
     },

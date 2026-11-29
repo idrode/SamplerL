@@ -166,7 +166,9 @@ fn songs_render_like_before_phase_g() {
 /// grupos con macros, los efectos de modulación (flanger, phaser y
 /// chorus en la pista, en un corte, en un paso y en un grupo) y el bombo
 /// (sus cuatro sonidos, lo que cambia cada golpe, curvas y un bajo con
-/// sidechain). Las canciones son copias fijas (basadas en las
+/// sidechain) y el FM (sus seis sonidos, acordes, legato, un paso bajo por
+/// nota, curvas en el índice, el fino y la realimentación, otro algoritmo
+/// y un arpegio). Las canciones son copias fijas (basadas en las
 /// recetas 10 a 22, que pueden cambiar). Como las de antes, las huellas
 /// solo se comprueban en x86_64 (ver arriba); en ARM64,
 /// `scripts/comparar-audio.sh`. Se imprimen con `HUELLAS=1 cargo test -p
@@ -316,6 +318,30 @@ track("bajo", sh101{ cutoff = 600, res = 0.5, d = 200, s = 0 })
   :gain(0.6)
 "#,
         0xe72f_38ee_a2ee_7d36,
+    ),
+    (
+        "fm",
+        r#"bpm(110)
+local amen = sample("amen.wav"):slice(8)
+track("drums", amen):steps("1 . 2 .  3 . . .  1 . 1 .  3 . . ."):gain(0.4)
+track("piano", fm{ preset = "piano_e", quality = 1 })
+  :melody("c3+eb3+g3 _ _ _  . . bb2+d3+f3@0.6 _  _ _ . .  ab2+c3+eb3 _ _ _")
+  :gain(0.4)
+track("campana", fm{ preset = "campana", fino2 = lfo(0.5, -10, 10) })
+  :melody(". . . .  c5 . . .  . . . .  g4{cutoff=3000} . . .")
+  :gain(0.5)
+track("bajo", fm{ preset = "bajo", nivel2 = ramp(0.2, 0.7, "2 compases") })
+  :melody("c . c c/  eb . c . g1 . bb1 c/  . c eb f")
+  :gain(0.6)
+track("hat", fm{ preset = "metal" }):steps(". . x .  . . x .  . . x .  . . x x"):gain(0.3)
+track("pad", fm{ preset = "pad", algoritmo = 6, fb = ramp(0, 0.5, "4 compases") })
+  :melody("c3+g3 _ _ _  _ _ _ _  bb2+f3 _ _ _  _ _ _ _")
+  :gain(0.5)
+track("arp", fm{ preset = "marimba" })
+  :melody(arp("c4 eb4 g4 bb4", { modo = "sube_baja_sin", div = "1/8", acento = "x . ." }))
+  :gain(0.5)
+"#,
+        0xabbf_5436_667e_8541,
     ),
 ];
 

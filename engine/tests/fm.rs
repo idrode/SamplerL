@@ -653,3 +653,62 @@ fn cpu_cost_per_voice() {
         }
     }
 }
+
+/// Cada sonido de partida: válido, suena, no pasa de 0 dBFS con una nota,
+/// y se distingue en lo que dice.
+#[test]
+fn every_sound_is_what_it_says() {
+    let mut peaks = Vec::new();
+    for s in fm::SOUNDS {
+        let mut p = fm::patch(s.root as f32);
+        s.apply(&mut p);
+        p.validate().unwrap();
+        let y = render(
+            &p,
+            &[(0, NoteEvent::new(s.root as f32, ms(400.0) as u64))],
+            ms(3000.0),
+        );
+        assert!(y.iter().all(|v| v.is_finite()), "{}", s.name);
+        let top = peak(&y);
+        assert!((0.05..1.0).contains(&top), "{}: pico {top}", s.name);
+        peaks.push((s.name, top));
+        println!("{}: pico {:.1} dBFS", s.name, 20.0 * top.log10());
+    }
+    let sound = |name: &str| {
+        let s = fm::sound(name).unwrap();
+        let mut p = fm::patch(s.root as f32);
+        s.apply(&mut p);
+        (p, s.root as f32)
+    };
+    // El metal no sigue la nota.
+    let (metal, _) = sound("metal");
+    let a = render(&metal, &[(0, held(40.0))], ms(100.0));
+    let b = render(&metal, &[(0, held(80.0))], ms(100.0));
+    assert_eq!(a, b, "el metal suena igual con cualquier nota");
+    // El pad se abre: más brillo a los 3 s que a los 0,3.
+    let (pad, root) = sound("pad");
+    let y = render(&pad, &[(0, held(root))], ms(4000.0));
+    let f = 440.0 * ((root as f64 - 69.0) / 12.0).exp2();
+    let bright = |t: f32| {
+        let seg = &y[ms(t)..ms(t) + 8192];
+        let low = amplitude(seg, f);
+        let high: f64 = (2..=6).map(|h| amplitude(seg, f * h as f64)).sum();
+        high / low
+    };
+    assert!(
+        bright(3000.0) > 1.5 * bright(300.0),
+        "{} frente a {}",
+        bright(3000.0),
+        bright(300.0)
+    );
+    // La marimba se apaga antes que la campana.
+    let tail = |name: &str| {
+        let (p, root) = sound(name);
+        let y = render(&p, &[(0, held(root))], ms(1500.0));
+        peak(&y[ms(1000.0)..]) / peak(&y)
+    };
+    assert!(tail("marimba") < 0.1 * tail("campana"));
+    // El bajo es mono.
+    let (bass, _) = sound("bajo");
+    assert!(bass.mono);
+}

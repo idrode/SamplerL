@@ -4167,7 +4167,7 @@ Un instrumento sintetizado, sin sample: osciladores, filtro y envolventes. Se to
 |  | `quality` | sobremuestreo del oscilador, el click y la saturación: 2 al doble (pliega menos con mucho `drive`), 1 a la frecuencia del motor (más barato) | `2` | 1–2 |
 |  | `seed` | semilla del ruido del click (cada golpe usa la misma); sin ella, una sacada del nombre de la pista | `del nombre` | entero de 0 en adelante |
 | `"fm"` | `root` | la nota que suena con 0 semitonos (`melody` sin octava toca en la suya) | `"C3"` | una nota (`"C3"`) o un número MIDI (0–127) |
-|  | `preset` | un sonido de partida: `piano_e` (piano eléctrico), `campana` o `metal` (percusión metálica con frecuencias fijas); lo demás de la tabla manda sobre él | `ninguno` | `"piano_e"`, `"campana"` o `"metal"` |
+|  | `preset` | un sonido de partida: `piano_e` (piano eléctrico), `campana`, `marimba`, `bajo` (bajo FM metálico, mono), `metal` (percusión metálica con frecuencias fijas) o `pad` (un pad que evoluciona); lo demás de la tabla manda sobre él | `ninguno` | `"piano_e"`, `"campana"`, `"metal"`, `"marimba"`, `"bajo"` o `"pad"` |
 |  | `algoritmo` | cómo se conectan los operadores (ver los dibujos de los algoritmos): 1, dos en serie; 2, cuatro en serie; 3, rama; 4, tres a uno; 5, dos pares; 6, uno a tres; 7, aditivo | `1` | 1–7 |
 |  | `ops` | los operadores, del 1 al 4: una tabla por operador con `ratio`, `fino`, `fijo`, `nivel`, `a`, `d`, `s`, `r`, `vel` y `tecla` (ver «la tabla de un operador») | `los del sonido` | de 1 a tantas tablas como operadores use el algoritmo |
 |  | `level` | nivel de salida | `1` | 0–1 |
@@ -4280,7 +4280,7 @@ track("bass", bass):melody("c . c c/  eb . c . g1 . bb1 c/  . c eb f")
 
 Devuelve: instrumento.
 
-Síntesis FM: senos que se modulan la fase unos a otros (campanas, piano eléctrico, bajos metálicos). Lo mismo que `synth("fm", { ... })`. Cada operador es un seno con su frecuencia (la de la nota por su `ratio`, o fija en Hz con `fijo`), su `fino`, su `nivel` y su envolvente (`a`, `d`, `s`, `r` en ms). Las portadoras suenan (su nivel es su volumen); los moduladores desplazan la fase de otros (su nivel es el índice de modulación: más, más brillante). Un `ratio` entero da un sonido armónico; con decimales (3,5, 1,41), inarmónico: campanas y metales. El operador de número más alto tiene realimentación (`fb`). Cómo se conectan lo dice `algoritmo` (ver la tabla). Los operadores van en `ops = { { ... }, { ... } }` (el primero es el 1) o planos (`ratio2`, `nivel2`...: así se automatizan con `ramp()`, `lfo()`, lanes, macros y mandos el `nivel` y el `fino`). Polifónico (`voices`, 8 por defecto; la nueva roba la más antigua; con 1, mono con legato y `glide`), con vibrato (`vib_hz`, `vib_prof`, `vib_ret`), paso bajo a la salida (`cutoff`), `level` y `pan`. Por paso, `!` (accent), `/` (ligada) y la velocidad (`@`), que mueve el nivel de cada operador según su `vel`. `preset` parte de un sonido (`"piano_e"`, `"campana"`, `"metal"`) y lo demás de la tabla manda sobre él.
+Síntesis FM: senos que se modulan la fase unos a otros (campanas, piano eléctrico, bajos metálicos). Lo mismo que `synth("fm", { ... })`. Cada operador es un seno con su frecuencia (la de la nota por su `ratio`, o fija en Hz con `fijo`), su `fino`, su `nivel` y su envolvente (`a`, `d`, `s`, `r` en ms). Las portadoras suenan (su nivel es su volumen); los moduladores desplazan la fase de otros (su nivel es el índice de modulación: más, más brillante). Un `ratio` entero da un sonido armónico; con decimales (3,5, 1,41), inarmónico: campanas y metales. El operador de número más alto tiene realimentación (`fb`). Cómo se conectan lo dice `algoritmo` (ver la tabla). Los operadores van en `ops = { { ... }, { ... } }` (el primero es el 1) o planos (`ratio2`, `nivel2`...: así se automatizan con `ramp()`, `lfo()`, lanes, macros y mandos el `nivel` y el `fino`). Polifónico (`voices`, 8 por defecto; la nueva roba la más antigua; con 1, mono con legato y `glide`), con vibrato (`vib_hz`, `vib_prof`, `vib_ret`), paso bajo a la salida (`cutoff`), `level` y `pan`. Por paso, `!` (accent), `/` (ligada) y la velocidad (`@`), que mueve el nivel de cada operador según su `vel`. `preset` parte de un sonido (`"piano_e"`, `"campana"`, `"marimba"`, `"bajo"`, `"metal"`, `"pad"`) y lo demás de la tabla manda sobre él.
 
 - `opciones`: tabla con sus parámetros (ver abajo)
 
@@ -6176,16 +6176,43 @@ agudas, menos brillantes). Todos están también planos (`ratio2`, `nivel2`,
 `d2`...): así se cambia uno sin escribir la tabla, y así se automatizan
 `nivel` y `fino` (`nivel2 = ramp(0, 1, "4 compases")`, lanes, macros, mandos).
 
-**Sonidos de partida.** `preset = "piano_e"`, `"campana"` o `"metal"` (un
-charles: dos operadores con frecuencias fijas, índice alto y realimentación);
-lo demás de la tabla manda sobre ellos: `fm{ preset = "campana", ratio2 = 2 }`.
+**Un bajo metálico**, mono y ligado, con el índice moviéndose:
+
+```lua
+-- 36-fm-bajo.lua
+bpm(124)
+local amen = sample("amen.wav"):slice(8)
+track("drums", amen)
+  :steps("1 . . .  3 . . .  1 . 1 .  3 . . .")
+  :gain(0.5)
+
+-- Un bajo FM metálico: mono con legato (las notas con / se deslizan), el
+-- modulador en 1:1 con realimentación y un índice que cae en cada nota.
+-- El índice sube a lo largo de dos compases: de redondo a metálico.
+track("bajo", fm{ preset = "bajo", nivel2 = ramp(0.2, 0.7, "2 compases") })
+  :melody("c . c c/  eb . c . g1 . bb1 c/  . c eb f")
+  :gain(0.6)
+```
+
+**Sonidos de partida.** `preset` parte de uno; lo demás de la tabla manda
+sobre él: `fm{ preset = "campana", ratio2 = 2 }`.
+
+| `preset` | Cómo suena |
+|---|---|
+| `"piano_e"` | piano eléctrico: un golpe brillante que se suaviza y más brillo al tocar fuerte |
+| `"campana"` | campana: un modulador inarmónico (3,5) que se apaga despacio, cola larga |
+| `"metal"` | un charles: dos operadores con frecuencias fijas (no siguen la nota), índice alto y realimentación |
+| `"marimba"` | marimba: un golpe de maza muy corto (el modulador en 4) sobre un tono que cae en medio segundo |
+| `"bajo"` | bajo FM metálico: mono con legato, 1:1 con realimentación y un índice que cae |
+| `"pad"` | un pad que se abre despacio: dos pares, los índices subiendo en dos o tres segundos, un par desafinado y vibrato que llega tarde |
 
 **Notas y voces.** Es polifónico: 8 voces (`voices`), y con todas
 ocupadas la nueva se lleva la más antigua. Toca acordes (`c3+eb3+g3` en
 `melody`), `arp()`, la velocidad (`@0.5`), `!` (un 40 % más fuerte) y `/`
 (ligada: con `voices = 1` y `glide`, se desliza). `vib_hz`, `vib_prof` y
 `vib_ret` dan un vibrato que llega poco a poco; `cutoff`, un paso bajo a la
-salida; y por nota, `{lp=800}`.
+salida; y por nota, su paso bajo: `{lp=800}` en `steps` o `{cutoff=800}`
+(en `steps` y en `melody`).
 
 #### Paso a paso
 
@@ -6227,16 +6254,27 @@ track("f", fm{ ops = { { s = 1 }, { s = 1, nivel = 0.2 } }, fb = ramp(0, 1, "4 c
   :melody("c3 _ _ _  _ _ _ _  _ _ _ _  _ _ _ _")
 ```
 
+**Aliasing y `quality`.** Con índices altos (y con realimentación) el FM
+crea armónicos por encima de lo que se puede representar, que se pliegan
+y suenan como tonos que no son de la nota (un «zumbido» metálico que no
+sigue la melodía). Con `quality = 2` (por defecto), los operadores van al
+doble de la frecuencia de muestreo y lo plegado baja mucho: en una nota
+aguda con el modulador en 3, de -42 a -74 dB con `nivel2 = 0.5` y de -7 a
+-44 dB con el índice al máximo. `quality = 1` cuesta un 35-40 % menos y
+basta con índices bajos o notas graves. Con la realimentación cerca de 1 ya
+es casi ruido, y ahí el doble ayuda poco.
+
 **Límites.** El índice máximo son 8 radianes (`nivel = 1` en un modulador)
 y la realimentación 1,6 radianes (`fb = 1`): más allá todo es ruido. Un
 operador que pasaría de la mitad de la frecuencia de muestreo (un ratio
-alto sobre una nota aguda) se va apagando desde el 40 % y se calla: no se
-pliega, pero esa nota pierde lo que ese operador ponía. Con índices altos y
-realimentación, el FM crea armónicos por encima de lo audible que se
-pliegan (aliasing). La envolvente de cada operador, su `ratio`, `fijo`,
+alto sobre una nota aguda) se va apagando y se calla: no se pliega, pero
+esa nota pierde lo que ese operador ponía. Cuatro operadores y siete
+algoritmos (no los 32 de seis operadores de un DX7). Cada voz con cuatro
+operadores y `quality = 2` cuesta un 1,35 % de un núcleo (medido en
+x86_64): ocho voces, un 11 %. La envolvente de cada operador, su `ratio`, `fijo`,
 `vel` y `tecla` se fijan al cargar; se mueven en el tiempo su `nivel` y su
-`fino`, `fb`, `cutoff`, `level`, `pan`, `glide` y el vibrato. Por paso, solo
-su paso bajo (`{lp=800}`).
+`fino`, `fb`, `cutoff`, `level`, `pan`, `glide` y el vibrato. Por nota, solo
+su paso bajo (`{cutoff=800}`; en `steps`, también `{lp=800}`).
 
 ### Arpegios (arp)
 
