@@ -21,6 +21,8 @@
 pub mod acid;
 mod env;
 mod filter;
+pub mod fm;
+mod fm_voice;
 pub mod kick;
 mod osc;
 pub mod preset;
@@ -242,12 +244,21 @@ pub const CLICK_TIME: usize = 32;
 pub const CLICK_TONE: usize = 33;
 /// Bombo: mezcla del seno con una triangular en fase (0 el seno solo).
 pub const BODY: usize = 34;
-/// Bombo: nivel de salida (0 a 1).
+/// Bombo y FM: nivel de salida (0 a 1).
 pub const LEVEL: usize = 35;
-/// Bombo: pan (-1 a 1, potencia constante).
+/// Bombo y FM: pan (-1 a 1, potencia constante).
 pub const PAN: usize = 36;
+/// FM ([`Patch::fm`]): el nivel de cada operador (de 0 a 1): el volumen si
+/// es portadora, el índice de modulación (por [`fm::MAX_INDEX`]) si
+/// modula.
+pub const OP_LEVEL: [usize; fm::OPS] = [37, 38, 39, 40];
+/// FM: la desafinación fina de cada operador, en cents.
+pub const OP_FINE: [usize; fm::OPS] = [41, 42, 43, 44];
+/// FM: la realimentación del operador que la tiene (0 a 1, hasta
+/// [`fm::MAX_FEEDBACK`] radianes).
+pub const FEEDBACK: usize = 45;
 /// Parámetros continuos.
-pub const PARAM_COUNT: usize = 37;
+pub const PARAM_COUNT: usize = 46;
 /// La deriva con [`DRIFT`] = 1, en cents.
 pub const DRIFT_CENTS: f32 = 10.0;
 /// Divisor del sub como mucho.
@@ -510,6 +521,69 @@ pub const PARAMS: [SynthParam; PARAM_COUNT] = [
     SynthParam {
         name: "pan",
         min: -1.0,
+        max: 1.0,
+        default: 0.0,
+        log: false,
+    },
+    SynthParam {
+        name: "nivel1",
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        log: false,
+    },
+    SynthParam {
+        name: "nivel2",
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        log: false,
+    },
+    SynthParam {
+        name: "nivel3",
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        log: false,
+    },
+    SynthParam {
+        name: "nivel4",
+        min: 0.0,
+        max: 1.0,
+        default: 0.0,
+        log: false,
+    },
+    SynthParam {
+        name: "fino1",
+        min: -100.0,
+        max: 100.0,
+        default: 0.0,
+        log: false,
+    },
+    SynthParam {
+        name: "fino2",
+        min: -100.0,
+        max: 100.0,
+        default: 0.0,
+        log: false,
+    },
+    SynthParam {
+        name: "fino3",
+        min: -100.0,
+        max: 100.0,
+        default: 0.0,
+        log: false,
+    },
+    SynthParam {
+        name: "fino4",
+        min: -100.0,
+        max: 100.0,
+        default: 0.0,
+        log: false,
+    },
+    SynthParam {
+        name: "fb",
+        min: 0.0,
         max: 1.0,
         default: 0.0,
         log: false,
@@ -1031,6 +1105,8 @@ pub struct Patch {
     pub analog: Option<Analog>,
     /// Voz de bombo (el `kick`; ver [`Kick`]).
     pub kick: Option<Kick>,
+    /// Voz FM (el `fm`; ver [`fm::Fm`]).
+    pub fm: Option<fm::Fm>,
     /// Valores de los parámetros continuos ([`PARAMS`]).
     pub params: [f32; PARAM_COUNT],
     /// La expresión por nota: adónde va cada eje ([`AXES`]); sin ninguno,
@@ -1070,6 +1146,7 @@ impl Patch {
             layers: None,
             analog: None,
             kick: None,
+            fm: None,
             params: PARAMS.map(|p| p.default),
             expr: [None; AXES],
         }
@@ -1116,6 +1193,12 @@ impl Patch {
                 return Err("un bombo es mono, sin capas ni voz analógica");
             }
             kick.validate()?;
+        }
+        if let Some(fm) = &self.fm {
+            if self.layers.is_some() || self.analog.is_some() || self.kick.is_some() {
+                return Err("una voz FM no tiene capas, ni voz analógica, ni es un bombo");
+            }
+            fm.validate()?;
         }
         for (value, p) in self.params.iter().zip(&PARAMS) {
             if !(p.min..=p.max).contains(value) {
@@ -1306,6 +1389,10 @@ struct Voice {
     kick_click: f32,
     /// Lo que su paso cambia del golpe.
     kick_note: KickNote,
+    /// FM: la envolvente de cada operador y las dos últimas salidas del
+    /// que tiene realimentación.
+    op_env: [Env; fm::OPS],
+    fb_hist: [f32; 2],
 }
 
 impl Default for Voice {
@@ -1366,6 +1453,8 @@ impl Default for Voice {
             kick_hold: 0,
             kick_click: 1.0,
             kick_note: KickNote::default(),
+            op_env: [Env::default(); fm::OPS],
+            fb_hist: [0.0; 2],
         }
     }
 }
@@ -1438,6 +1527,9 @@ impl Voice {
         self.modu = ev.modu;
         self.amp.trigger();
         self.fenv.trigger();
+        for env in &mut self.op_env {
+            env.trigger();
+        }
         // Las capas suenan con la nota y su compás virtual empieza aquí.
         self.layer_fresh = true;
         self.virtual_pos = 0;
@@ -1471,6 +1563,11 @@ impl Voice {
         if self.fenv.stage == Stage::Release {
             self.fenv.stage = Stage::Decay;
         }
+        for env in &mut self.op_env {
+            if env.stage == Stage::Release {
+                env.trigger();
+            }
+        }
     }
 
     /// Empieza el release. La envolvente de filtro sin sustain sigue su
@@ -1482,6 +1579,9 @@ impl Voice {
         self.amp.release();
         if !(free_filter && self.fenv.stage == Stage::Decay) {
             self.fenv.release();
+        }
+        for env in &mut self.op_env {
+            env.release();
         }
         self.gate = HELD;
     }
@@ -1534,8 +1634,10 @@ struct Block<'a> {
     /// Con modulación por golpe, el balance de la voz (de -1 a 1) al
     /// principio y al final del bloque.
     balance: (f32, f32),
-    /// El coeficiente del paso alto contra la continua del bombo.
+    /// El coeficiente del paso alto contra la continua del bombo y del FM.
     kick_dc: f32,
+    /// FM: los coeficientes de la envolvente de cada operador.
+    fm_rates: [Rates; fm::OPS],
 }
 
 /// Coeficiente de un polo de `ms` (99 % del camino en ese tiempo); con 0,
@@ -1727,6 +1829,10 @@ impl Voice {
         }
         if let Some(kick) = &patch.kick {
             self.render_kick(out, b, kick);
+            return;
+        }
+        if let Some(fm) = &patch.fm {
+            self.render_fm(out, b, fm);
             return;
         }
         let n = patch.unison as usize;
@@ -2819,11 +2925,17 @@ impl Synth {
                 bend: (0.0, 0.0),
                 gain: (1.0, 1.0),
                 balance: (0.0, 0.0),
-                kick_dc: if patch.kick.is_some() {
+                kick_dc: if patch.kick.is_some() || patch.fm.is_some() {
                     let g = warp(KICK_DC_HZ, sr);
                     g / (1.0 + g)
                 } else {
                     0.0
+                },
+                fm_rates: match &patch.fm {
+                    Some(fm) => fm
+                        .ops
+                        .map(|op| Rates::new(&op.env, op.env.decay_ms, sr, MIN_AMP_MS)),
+                    None => [Rates::default(); fm::OPS],
                 },
             };
             let expressive = patch.expr.iter().any(Option::is_some);

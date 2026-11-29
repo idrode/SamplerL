@@ -38,6 +38,21 @@ pub enum Target {
     Phase,
     /// El fundido del golpe cortado del bombo ([`super::Kick::choke_ms`]).
     Choke,
+    /// FM ([`super::fm::Fm`]): el número del algoritmo (desde 1).
+    Algorithm,
+    /// FM: el retraso del vibrato (ms).
+    VibDelay,
+    /// FM: de cada operador (su índice), el ratio, la frecuencia fija (0,
+    /// ninguna), la envolvente, la sensibilidad a la velocidad y el
+    /// seguimiento de teclado.
+    OpRatio(u8),
+    OpFixed(u8),
+    OpAttack(u8),
+    OpDecay(u8),
+    OpSustain(u8),
+    OpRelease(u8),
+    OpVel(u8),
+    OpKey(u8),
 }
 
 /// Un parámetro de un preset: su nombre, adónde va, cuánto se multiplica
@@ -96,6 +111,38 @@ impl PresetParam {
                     analog.lfo_sync = value.round() as u8;
                 }
             }
+            Target::Algorithm => {
+                if let Some(fm) = &mut patch.fm {
+                    fm.algorithm = (value.round() as u8).saturating_sub(1);
+                }
+            }
+            Target::VibDelay => {
+                if let Some(fm) = &mut patch.fm {
+                    fm.vib_delay_ms = value;
+                }
+            }
+            Target::OpRatio(i)
+            | Target::OpFixed(i)
+            | Target::OpAttack(i)
+            | Target::OpDecay(i)
+            | Target::OpSustain(i)
+            | Target::OpRelease(i)
+            | Target::OpVel(i)
+            | Target::OpKey(i) => {
+                if let Some(fm) = &mut patch.fm {
+                    let op = &mut fm.ops[i as usize];
+                    match self.target {
+                        Target::OpRatio(_) => op.ratio = value,
+                        Target::OpFixed(_) => op.fixed = (value > 0.0).then_some(value),
+                        Target::OpAttack(_) => op.env.attack_ms = value,
+                        Target::OpDecay(_) => op.env.decay_ms = value,
+                        Target::OpSustain(_) => op.env.sustain = value,
+                        Target::OpRelease(_) => op.env.release_ms = value,
+                        Target::OpVel(_) => op.vel = value,
+                        _ => op.key = value,
+                    }
+                }
+            }
         }
     }
 
@@ -117,6 +164,28 @@ impl PresetParam {
                 .map_or(1.0, |q| q as f32),
             Target::Phase => patch.kick.map_or(0.0, |k| k.phase),
             Target::Choke => patch.kick.map_or(0.0, |k| k.choke_ms),
+            Target::Algorithm => patch.fm.map_or(1.0, |f| f.algorithm as f32 + 1.0),
+            Target::VibDelay => patch.fm.map_or(0.0, |f| f.vib_delay_ms),
+            Target::OpRatio(i)
+            | Target::OpFixed(i)
+            | Target::OpAttack(i)
+            | Target::OpDecay(i)
+            | Target::OpSustain(i)
+            | Target::OpRelease(i)
+            | Target::OpVel(i)
+            | Target::OpKey(i) => patch.fm.map_or(0.0, |f| {
+                let op = &f.ops[i as usize];
+                match self.target {
+                    Target::OpRatio(_) => op.ratio,
+                    Target::OpFixed(_) => op.fixed.unwrap_or(0.0),
+                    Target::OpAttack(_) => op.env.attack_ms,
+                    Target::OpDecay(_) => op.env.decay_ms,
+                    Target::OpSustain(_) => op.env.sustain,
+                    Target::OpRelease(_) => op.env.release_ms,
+                    Target::OpVel(_) => op.vel,
+                    _ => op.key,
+                }
+            }),
             Target::LfoSync => patch.analog.map_or(0.0, |a| a.lfo_sync as f32),
         };
         value / self.scale

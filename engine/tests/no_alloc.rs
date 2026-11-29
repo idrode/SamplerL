@@ -8,6 +8,9 @@
 //! de cada pista y el retardo de salida que se publican para la interfaz;
 //! y el callback de un dispositivo con el traspaso del motor de uno a otro.
 
+/// El último algoritmo del FM (se cambia a él en vivo).
+const ALGORITHM_LAST: f32 = engine::synth::fm::ALGORITHMS.len() as f32;
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::Arc;
@@ -1402,6 +1405,98 @@ fn the_audio_thread_never_allocates() {
         assert_eq!(
             n, 0,
             "reservas con notas en vivo del sh101 (quality {quality})"
+        );
+        controller.collect_garbage();
+    }
+
+    // Un FM a plena polifonía: acordes de cuatro notas en cada paso (roban
+    // voces), realimentación, curvas en el índice y el fino, otro patch
+    // encima al compás, quitarlo con voces sonando y notas en vivo.
+    {
+        let mut fmp = engine::synth::fm::patch(48.0);
+        for (name, value) in [
+            ("fb", 0.8),
+            ("nivel2", 0.9),
+            ("d2", 200.0),
+            ("cutoff", 6000.0),
+        ] {
+            engine::synth::fm::param(name).unwrap().set(&mut fmp, value);
+        }
+        let fm_steps: Vec<Option<Step>> = (0..STEPS)
+            .map(|k| {
+                let mut step = Step::new(0).with_pitch([0.0, 5.0, 7.0, 12.0][k % 4]);
+                step.chord = [Some(3.0), Some(7.0), Some(10.0)];
+                Some(if k % 4 == 2 { step.accented() } else { step })
+            })
+            .collect();
+        let mut curves = [None; engine::synth::PARAM_COUNT];
+        curves[engine::synth::OP_LEVEL[1]] = Some(engine::Curve::Lfo {
+            min: 0.0,
+            max: 1.0,
+            rate: engine::LfoRate::Steps(4.0),
+        });
+        curves[engine::synth::OP_FINE[0]] = Some(engine::Curve::Ramp {
+            from: -50.0,
+            to: 50.0,
+            steps: 8.0,
+        });
+        curves[engine::synth::FEEDBACK] = Some(engine::Curve::Ramp {
+            from: 0.0,
+            to: 1.0,
+            steps: 16.0,
+        });
+        let pattern = |patch| {
+            Pattern::from_steps(silence.clone(), &one, fm_steps.clone())
+                .unwrap()
+                .with_synth(Some(patch), curves)
+                .unwrap()
+        };
+        controller.set_track_pattern(3, Some(pattern(fmp))).unwrap();
+        let n = counted(|| {
+            for _ in 0..400 {
+                engine.process(&mut out, 2);
+            }
+        });
+        assert_eq!(n, 0, "reservas con un FM a plena polifonía");
+        assert!(controller.status().tracks[3].voices >= 4, "el FM suena");
+        let mut other = fmp;
+        engine::synth::fm::param("ratio2")
+            .unwrap()
+            .set(&mut other, 3.5);
+        engine::synth::fm::param("algoritmo")
+            .unwrap()
+            .set(&mut other, ALGORITHM_LAST);
+        controller
+            .set_track_pattern(3, Some(pattern(other)))
+            .unwrap();
+        let mut n = counted(|| {
+            for _ in 0..300 {
+                engine.process(&mut out, 2);
+            }
+        });
+        controller.set_track_pattern(3, None).unwrap();
+        n += counted(|| {
+            for _ in 0..300 {
+                engine.process(&mut out, 2);
+            }
+        });
+        for k in 0..24u8 {
+            controller
+                .synth_note_on(7, fmp, (k % 12) as f32, 0.8, 50 + k % 12)
+                .unwrap();
+            if k % 3 == 2 {
+                controller.note_off(7, 50 + (k - 1) % 12).unwrap();
+            }
+            n += counted(|| engine.process(&mut out, 2));
+        }
+        n += counted(|| {
+            for _ in 0..300 {
+                engine.process(&mut out, 2);
+            }
+        });
+        assert_eq!(
+            n, 0,
+            "reservas al cambiar y quitar el FM y con notas en vivo"
         );
         controller.collect_garbage();
     }
