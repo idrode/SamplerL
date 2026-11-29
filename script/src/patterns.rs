@@ -241,7 +241,7 @@ fn read_degree(text: &str) -> Option<(i64, &str)> {
 /// minúscula), `#` o `b` opcional y octava opcional (`-1` a `9`; C4 = 60
 /// es el do central). Devuelve la clase (semitonos sobre do, con la
 /// alteración), la octava si la lleva y lo que sigue.
-fn read_note(text: &str) -> Option<(i32, Option<i32>, &str)> {
+pub(crate) fn read_note(text: &str) -> Option<(i32, Option<i32>, &str)> {
     let mut chars = text.char_indices();
     let (_, letter) = chars.next()?;
     let class = match letter.to_ascii_lowercase() {

@@ -74,6 +74,7 @@ pub use viz::VizDef;
 pub mod learn;
 pub use freeze::FreezeRender;
 use freeze::apply_frozen;
+pub mod arp;
 pub mod masking;
 pub mod modsets;
 pub mod patterns;
