@@ -8,7 +8,7 @@
 //! `fm_voice.rs`. Es solo una forma de llenar un [`Patch`] del núcleo
 //! ([`PRESET`]).
 
-use super::preset::{Preset, PresetParam, Target, defaults};
+use super::preset::{Preset, PresetParam, Sound, Target, defaults};
 use super::{
     Accent, CUTOFF, FEEDBACK, FilterMode, GLIDE, LEVEL, LFO_PITCH, LFO_RATE, OP_FINE, OP_LEVEL,
     PAN, Patch, Wave,
@@ -613,4 +613,83 @@ pub fn patch(root: f32) -> Patch {
     patch.params[super::RESONANCE] = 0.0;
     defaults(&mut patch, &PARAMS);
     patch
+}
+
+/// Los sonidos de partida (`fm{ preset = "campana" }`).
+pub const SOUNDS: [Sound; 3] = [
+    Sound {
+        params: &PARAMS,
+        name: "piano_e",
+        summary: "piano eléctrico: un golpe brillante que se suaviza (la envolvente del modulador) y más brillo al tocar fuerte",
+        root: 48,
+        values: &[
+            ("ratio1", 1.0),
+            ("nivel1", 1.0),
+            ("a1", 1.0),
+            ("d1", 1800.0),
+            ("s1", 0.25),
+            ("r1", 400.0),
+            ("vel1", 0.8),
+            ("tecla1", 0.2),
+            ("ratio2", 1.0),
+            ("nivel2", 0.35),
+            ("a2", 1.0),
+            ("d2", 600.0),
+            ("s2", 0.1),
+            ("r2", 400.0),
+            ("vel2", 0.9),
+            ("tecla2", 0.5),
+            ("fb", 0.1),
+        ],
+    },
+    Sound {
+        params: &PARAMS,
+        name: "campana",
+        summary: "campana: un modulador inarmónico (3,5) que se apaga despacio, y una cola larga",
+        root: 60,
+        values: &[
+            ("ratio1", 1.0),
+            ("nivel1", 1.0),
+            ("a1", 1.0),
+            ("d1", 4000.0),
+            ("s1", 0.0),
+            ("r1", 3000.0),
+            ("vel1", 0.6),
+            ("ratio2", 3.5),
+            ("nivel2", 0.45),
+            ("a2", 1.0),
+            ("d2", 2500.0),
+            ("s2", 0.0),
+            ("r2", 2500.0),
+            ("vel2", 0.5),
+            ("tecla2", 0.3),
+        ],
+    },
+    Sound {
+        params: &PARAMS,
+        name: "metal",
+        summary: "percusión metálica (un charles): frecuencias fijas que no siguen la nota, índice alto y realimentación",
+        root: 60,
+        values: &[
+            ("fijo1", 8000.0),
+            ("nivel1", 0.8),
+            ("a1", 0.0),
+            ("d1", 90.0),
+            ("s1", 0.0),
+            ("r1", 60.0),
+            ("vel1", 1.0),
+            ("fijo2", 11_730.0),
+            ("nivel2", 1.0),
+            ("a2", 0.0),
+            ("d2", 120.0),
+            ("s2", 0.0),
+            ("r2", 80.0),
+            ("fb", 0.7),
+        ],
+    },
+];
+
+/// El sonido de partida que se llama `name`.
+pub fn sound(name: &str) -> Option<&'static Sound> {
+    SOUNDS.iter().find(|s| s.name == name)
 }

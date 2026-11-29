@@ -111,6 +111,9 @@ la sección 4 (con sus parámetros, rangos y un ejemplo cada una).
 - `sh101{...}`, un monosynth de bajo y lead como el SH-101: sierra y pulso,
   sub, ruido, un ladder que autooscila, una sola envolvente, LFO,
   portamento y legato con prioridad a la última nota.
+- `fm{...}`, síntesis FM: senos que se modulan la fase unos a otros, para
+  campanas, piano eléctrico, bajos metálicos y percusión metálica;
+  polifónico, con sonidos de partida.
 - `arp(notas, {...})`, un arpegiador que convierte un acorde en un patrón
   de `melody` al cargar, siempre igual: diez modos, octavas, figura,
   gate o legato, swing, acentos y silencios.
@@ -3711,6 +3714,7 @@ track("drums", amen)
 | `synth("subharm")` | `cutoff` (continuo), `res` (continuo), `envmod` (continuo), `fdecay` (continuo), `glide` (continuo), `drive` (continuo), `attack` (continuo), `decay` (continuo) |
 | `synth("sh101")` | `saw` (continuo), `pulse` (continuo), `pw` (continuo), `pwm_amt` (continuo), `noise` (continuo), `cutoff` (continuo), `res` (continuo), `env_amt` (continuo), `kbd` (continuo), `res_comp` (continuo), `glide` (continuo), `lfo_rate` (continuo), `lfo_pitch` (continuo), `lfo_filter` (continuo), `drift` (continuo), `sub` (continuo), `sub_pan` (continuo), `sub_drive` (continuo) |
 | `synth("kick")` | `sweep` (continuo), `sweep_t` (por golpe), `sweep_curve` (por golpe), `decay` (continuo), `tail` (por golpe), `click` (continuo), `click_t` (por golpe), `click_tone` (continuo), `body` (continuo), `drive` (continuo), `cutoff` (continuo), `level` (continuo), `pan` (continuo), `glide` (continuo) |
+| `synth("fm")` | `level` (continuo), `pan` (continuo), `fb` (continuo), `cutoff` (continuo), `glide` (continuo), `vib_hz` (continuo), `vib_prof` (continuo), `fino1` (continuo), `nivel1` (continuo), `fino2` (continuo), `nivel2` (continuo), `fino3` (continuo), `nivel3` (continuo), `fino4` (continuo), `nivel4` (continuo) |
 | `mod (todos)` | `amount` (continuo) |
 | `mod {"ahdsr"}` | `a` (continuo), `h` (continuo), `d` (continuo), `s` (continuo), `r` (continuo) |
 | `mod {"lfo"}` | `rate` (continuo) |
@@ -3770,6 +3774,12 @@ track("drums", amen)
 | `synth("kick")` | `choke` | es el fundido del golpe que se corta y se fija con el bombo al cargar: no suena en el tiempo |
 | `synth("kick")` | `quality` | cambia cuántas cosas suenan, no cómo suenan: entra con el patrón al compás |
 | `synth("kick")` | `seed` | es la semilla del azar: entre dos semillas no hay nada continuo |
+| `synth("fm")` | `root` | cada nota lo lee al nacer y el instrumento se valida entero al cargar; para cambiar la nota, la del paso (`^`) |
+| `synth("fm")` | `preset` | elige entre valores con nombre (o sí/no): no hay nada entre uno y otro que recorrer |
+| `synth("fm")` | `algoritmo`, `voices` | cambia cuántas cosas suenan, no cómo suenan: entra con el patrón al compás |
+| `synth("fm")` | `ops`, `vib_ret`, `ratio1`, `fijo1`, `vel1`, `tecla1`, `ratio2`, `fijo2`, `vel2`, `tecla2`, `ratio3`, `fijo3`, `vel3`, `tecla3`, `ratio4`, `fijo4`, `vel4`, `tecla4` | es del sonido del operador y se fija con el sintetizador al cargar; lo que se mueve en el tiempo es su nivel (`nivelN`) y su fino (`finoN`) |
+| `synth("fm")` | `a1`, `d1`, `s1`, `r1`, `a2`, `d2`, `s2`, `r2`, `a3`, `d3`, `s3`, `r3`, `a4`, `d4`, `s4`, `r4` | la envolvente se fija con el sintetizador al cargar; para mover el volumen en el tiempo, el de la pista (`:gain()` con `ramp()` o `lfo()`) |
+| `synth("fm")` | `seed` | es la semilla del azar: entre dos semillas no hay nada continuo |
 | `sample` | `trim`, `normalize`, `fade_in`, `fade_out` | se aplica al cargar, en el hilo de control (el sample o el bucle se preparan una vez): no suena en el tiempo |
 | `mod (todos)` | `op`, `bipolar`, `bypass` | elige entre valores con nombre (o sí/no): no hay nada entre uno y otro que recorrer |
 | `mod {"ahdsr"}` | `curve_a`, `curve_d`, `curve_r` | es la forma de un tramo o una opción del dispositivo: se lee al nacer cada golpe |
@@ -4051,9 +4061,9 @@ track("lead", piano):melody("c _ e _  g _ e _  c+e+g _ _ _  . . b2 .")
 
 Devuelve: instrumento.
 
-Un instrumento sintetizado, sin sample: osciladores, filtro y envolventes. Se toca como un instrumento de sample (`track(nombre, synth(...))`, `:melody()`, `scale`, los pads del modo tocar y el MIDI de entrada): el pitch de cada paso son semitonos sobre su `root`. Los parámetros continuos admiten `ramp()` y `lfo()` (se mueven también dentro de una nota, sin clics) y los efectos de la pista van detrás. En sus pasos, dos sufijos más: `!` accent (la nota suena más fuerte y más abierta) y `/` slide (la nota llega ligada desde la anterior: se desliza hasta su altura en `glide` ms sin volver a disparar las envolventes; la anterior sigue sonando hasta que llega). En `melody` van detrás de la nota: `"c!"`, `"eb/"`, `"g!/"`. Hay dos tipos, los dos monofónicos: `"acid"`, el bajo del 303 (un oscilador de sierra o cuadrada, paso bajo de 4 polos con mucha resonancia; en él, el accent también abre el filtro), y `"sub"` (o `"subbass"`), un subgrave limpio para dar profundidad (un seno por un paso bajo suave que empieza cada nota en el cruce por cero y sigue su fase de una nota a la siguiente: sin golpes al arrancar ni clics entre notas; en él, el accent es un 40 % más fuerte). Y `"subharm"`, dos osciladores con dos subs cada uno que dividen la frecuencia y el compás (ver `subharm`), `"sh101"`, un monosynth de bajo y lead (ver `sh101`), y `"kick"`, un bombo (ver `kick`).
+Un instrumento sintetizado, sin sample: osciladores, filtro y envolventes. Se toca como un instrumento de sample (`track(nombre, synth(...))`, `:melody()`, `scale`, los pads del modo tocar y el MIDI de entrada): el pitch de cada paso son semitonos sobre su `root`. Los parámetros continuos admiten `ramp()` y `lfo()` (se mueven también dentro de una nota, sin clics) y los efectos de la pista van detrás. En sus pasos, dos sufijos más: `!` accent (la nota suena más fuerte y más abierta) y `/` slide (la nota llega ligada desde la anterior: se desliza hasta su altura en `glide` ms sin volver a disparar las envolventes; la anterior sigue sonando hasta que llega). En `melody` van detrás de la nota: `"c!"`, `"eb/"`, `"g!/"`. Hay dos tipos, los dos monofónicos: `"acid"`, el bajo del 303 (un oscilador de sierra o cuadrada, paso bajo de 4 polos con mucha resonancia; en él, el accent también abre el filtro), y `"sub"` (o `"subbass"`), un subgrave limpio para dar profundidad (un seno por un paso bajo suave que empieza cada nota en el cruce por cero y sigue su fase de una nota a la siguiente: sin golpes al arrancar ni clics entre notas; en él, el accent es un 40 % más fuerte). Y `"subharm"`, dos osciladores con dos subs cada uno que dividen la frecuencia y el compás (ver `subharm`), `"sh101"`, un monosynth de bajo y lead (ver `sh101`), `"kick"`, un bombo (ver `kick`), y `"fm"`, síntesis FM (ver `fm`).
 
-- `tipo`: `"acid"`, `"sub"`, `"subharm"`, `"sh101"` o `"kick"`
+- `tipo`: `"acid"`, `"sub"`, `"subharm"`, `"sh101"`, `"kick"` o `"fm"`
 - `opciones`: tabla con sus parámetros (ver abajo)
 
 | Tipo | Parámetro | Qué es | Por defecto | Valores |
@@ -4156,6 +4166,60 @@ Un instrumento sintetizado, sin sample: osciladores, filtro y envolventes. Se to
 |  | `choke` | el fundido del golpe que suena cuando llega otro, en ms (corto, sin clic) | `1.5` | 0.5–20 |
 |  | `quality` | sobremuestreo del oscilador, el click y la saturación: 2 al doble (pliega menos con mucho `drive`), 1 a la frecuencia del motor (más barato) | `2` | 1–2 |
 |  | `seed` | semilla del ruido del click (cada golpe usa la misma); sin ella, una sacada del nombre de la pista | `del nombre` | entero de 0 en adelante |
+| `"fm"` | `root` | la nota que suena con 0 semitonos (`melody` sin octava toca en la suya) | `"C3"` | una nota (`"C3"`) o un número MIDI (0–127) |
+|  | `preset` | un sonido de partida: `piano_e` (piano eléctrico), `campana` o `metal` (percusión metálica con frecuencias fijas); lo demás de la tabla manda sobre él | `ninguno` | `"piano_e"`, `"campana"` o `"metal"` |
+|  | `algoritmo` | cómo se conectan los operadores (ver la tabla de algoritmos) | `1` | 1–1 |
+|  | `ops` | los operadores, del 1 al 4: una tabla por operador con `ratio`, `fino`, `fijo`, `nivel`, `a`, `d`, `s`, `r`, `vel` y `tecla` (ver «la tabla de un operador») | `los del sonido` | de 1 a tantas tablas como operadores use el algoritmo |
+|  | `level` | nivel de salida | `1` | 0–1 |
+|  | `pan` | pan (potencia constante) | `0` | -1–1 |
+|  | `fb` | realimentación del operador que la tiene (el de número más alto): de 0 a 0,3 calienta el modulador, hacia 0,6 da una sierra y cerca de 1 ruido | `0` | 0–1 |
+|  | `cutoff` | corte del paso bajo (12 dB/oct, sin resonancia) a la salida, en Hz (20000: abierto) | `20000` | 20–20000 |
+|  | `glide` | lo que tarda una nota ligada (`/`) en llegar a su altura, en ms | `0` | 0–2000 |
+|  | `voices` | voces a la vez (1: mono con legato); con todas ocupadas, la nueva roba la más antigua | `8` | 1–8 |
+|  | `vib_hz` | velocidad del vibrato, en Hz | `5` | 0.05–30 |
+|  | `vib_prof` | profundidad del vibrato, en semitonos (0, sin vibrato) | `0` | 0–12 |
+|  | `vib_ret` | lo que tarda el vibrato en llegar a su profundidad desde cada nota, en ms | `0` | 0–5000 |
+|  | `ratio1` | operador 1: múltiplo de la frecuencia de la nota (enteros, armónico; con decimales, inarmónico: campanas) | `1` | 0.0625–32 |
+|  | `fino1` | operador 1: desafinación, en cents (unos pocos, un batido lento) | `0` | -100–100 |
+|  | `fijo1` | operador 1: frecuencia fija en Hz, que no sigue la nota (percusión metálica); 0, la de la nota | `0` | 0–20000 |
+|  | `nivel1` | operador 1: volumen si suena (portadora) o índice de modulación si modula (con 1, 8 radianes: brillante; poco, casi un seno) | `1` | 0–1 |
+|  | `a1` | operador 1: ataque de su envolvente, en ms | `2` | 0–10000 |
+|  | `d1` | operador 1: decay de su envolvente, en ms | `600` | 1–10000 |
+|  | `s1` | operador 1: sustain de su envolvente | `0.5` | 0–1 |
+|  | `r1` | operador 1: release de su envolvente, en ms | `300` | 0–10000 |
+|  | `vel1` | operador 1: sensibilidad a la velocidad (0, igual siempre; 1, el nivel la sigue: en un modulador, más brillo al tocar fuerte) | `1` | 0–1 |
+|  | `tecla1` | operador 1: seguimiento de teclado del nivel (con 1, la mitad por octava por encima de C4: las agudas, menos brillantes) | `0` | 0–1 |
+|  | `ratio2` | operador 2: múltiplo de la frecuencia de la nota (enteros, armónico; con decimales, inarmónico: campanas) | `1` | 0.0625–32 |
+|  | `fino2` | operador 2: desafinación, en cents (unos pocos, un batido lento) | `0` | -100–100 |
+|  | `fijo2` | operador 2: frecuencia fija en Hz, que no sigue la nota (percusión metálica); 0, la de la nota | `0` | 0–20000 |
+|  | `nivel2` | operador 2: volumen si suena (portadora) o índice de modulación si modula (con 1, 8 radianes: brillante; poco, casi un seno) | `0.35` | 0–1 |
+|  | `a2` | operador 2: ataque de su envolvente, en ms | `2` | 0–10000 |
+|  | `d2` | operador 2: decay de su envolvente, en ms | `400` | 1–10000 |
+|  | `s2` | operador 2: sustain de su envolvente | `0.2` | 0–1 |
+|  | `r2` | operador 2: release de su envolvente, en ms | `300` | 0–10000 |
+|  | `vel2` | operador 2: sensibilidad a la velocidad (0, igual siempre; 1, el nivel la sigue: en un modulador, más brillo al tocar fuerte) | `0` | 0–1 |
+|  | `tecla2` | operador 2: seguimiento de teclado del nivel (con 1, la mitad por octava por encima de C4: las agudas, menos brillantes) | `0` | 0–1 |
+|  | `ratio3` | operador 3: múltiplo de la frecuencia de la nota (enteros, armónico; con decimales, inarmónico: campanas) | `1` | 0.0625–32 |
+|  | `fino3` | operador 3: desafinación, en cents (unos pocos, un batido lento) | `0` | -100–100 |
+|  | `fijo3` | operador 3: frecuencia fija en Hz, que no sigue la nota (percusión metálica); 0, la de la nota | `0` | 0–20000 |
+|  | `nivel3` | operador 3: volumen si suena (portadora) o índice de modulación si modula (con 1, 8 radianes: brillante; poco, casi un seno) | `0` | 0–1 |
+|  | `a3` | operador 3: ataque de su envolvente, en ms | `2` | 0–10000 |
+|  | `d3` | operador 3: decay de su envolvente, en ms | `400` | 1–10000 |
+|  | `s3` | operador 3: sustain de su envolvente | `0.2` | 0–1 |
+|  | `r3` | operador 3: release de su envolvente, en ms | `300` | 0–10000 |
+|  | `vel3` | operador 3: sensibilidad a la velocidad (0, igual siempre; 1, el nivel la sigue: en un modulador, más brillo al tocar fuerte) | `0` | 0–1 |
+|  | `tecla3` | operador 3: seguimiento de teclado del nivel (con 1, la mitad por octava por encima de C4: las agudas, menos brillantes) | `0` | 0–1 |
+|  | `ratio4` | operador 4: múltiplo de la frecuencia de la nota (enteros, armónico; con decimales, inarmónico: campanas) | `1` | 0.0625–32 |
+|  | `fino4` | operador 4: desafinación, en cents (unos pocos, un batido lento) | `0` | -100–100 |
+|  | `fijo4` | operador 4: frecuencia fija en Hz, que no sigue la nota (percusión metálica); 0, la de la nota | `0` | 0–20000 |
+|  | `nivel4` | operador 4: volumen si suena (portadora) o índice de modulación si modula (con 1, 8 radianes: brillante; poco, casi un seno) | `0` | 0–1 |
+|  | `a4` | operador 4: ataque de su envolvente, en ms | `2` | 0–10000 |
+|  | `d4` | operador 4: decay de su envolvente, en ms | `400` | 1–10000 |
+|  | `s4` | operador 4: sustain de su envolvente | `0.2` | 0–1 |
+|  | `r4` | operador 4: release de su envolvente, en ms | `300` | 0–10000 |
+|  | `vel4` | operador 4: sensibilidad a la velocidad (0, igual siempre; 1, el nivel la sigue: en un modulador, más brillo al tocar fuerte) | `0` | 0–1 |
+|  | `tecla4` | operador 4: seguimiento de teclado del nivel (con 1, la mitad por octava por encima de C4: las agudas, menos brillantes) | `0` | 0–1 |
+|  | `seed` | no cambia el sonido (los operadores empiezan en fase 0): está por coherencia con los demás synths | `del nombre` | entero de 0 en adelante |
 
 ```lua
 bpm(130)
@@ -4209,6 +4273,48 @@ local bass = sh101{
   glide = 80, glide_mode = "auto",
 }
 track("bass", bass):melody("c . c c/  eb . c . g1 . bb1 c/  . c eb f")
+```
+
+### `fm{ opciones }`
+
+Devuelve: instrumento.
+
+Síntesis FM: senos que se modulan la fase unos a otros (campanas, piano eléctrico, bajos metálicos). Lo mismo que `synth("fm", { ... })`. Cada operador es un seno con su frecuencia (la de la nota por su `ratio`, o fija en Hz con `fijo`), su `fino`, su `nivel` y su envolvente (`a`, `d`, `s`, `r` en ms). Las portadoras suenan (su nivel es su volumen); los moduladores desplazan la fase de otros (su nivel es el índice de modulación: más, más brillante). Un `ratio` entero da un sonido armónico; con decimales (3,5, 1,41), inarmónico: campanas y metales. El operador de número más alto tiene realimentación (`fb`). Cómo se conectan lo dice `algoritmo` (ver la tabla). Los operadores van en `ops = { { ... }, { ... } }` (el primero es el 1) o planos (`ratio2`, `nivel2`...: así se automatizan con `ramp()`, `lfo()`, lanes, macros y mandos el `nivel` y el `fino`). Polifónico (`voices`, 8 por defecto; la nueva roba la más antigua; con 1, mono con legato y `glide`), con vibrato (`vib_hz`, `vib_prof`, `vib_ret`), paso bajo a la salida (`cutoff`), `level` y `pan`. Por paso, `!` (accent), `/` (ligada) y la velocidad (`@`), que mueve el nivel de cada operador según su `vel`. `preset` parte de un sonido (`"piano_e"`, `"campana"`, `"metal"`) y lo demás de la tabla manda sobre él.
+
+- `opciones`: tabla con sus parámetros (ver abajo)
+
+
+La tabla de un operador (en `ops`):
+
+| Tabla | Parámetro | Qué es | Por defecto | Valores |
+| --- | --- | --- | --- | --- |
+| `"operador"` | `ratio` | múltiplo de la frecuencia de la nota (enteros, armónico; con decimales, inarmónico) | `1` | 0.0625–32 |
+|  | `fino` | desafinación, en cents | `0` | -100–100 |
+|  | `fijo` | frecuencia fija en Hz, que no sigue la nota; 0, la de la nota | `0` | 0–20000 |
+|  | `nivel` | volumen si suena o índice de modulación si modula (con 1, 8 radianes) | `0` | 0–1 |
+|  | `a` | ataque de su envolvente, en ms | `2` | 0–10000 |
+|  | `d` | decay de su envolvente, en ms | `400` | 1–10000 |
+|  | `s` | sustain de su envolvente | `0.2` | 0–1 |
+|  | `r` | release de su envolvente, en ms | `300` | 0–10000 |
+|  | `vel` | sensibilidad a la velocidad | `0` | 0–1 |
+|  | `tecla` | seguimiento de teclado del nivel (con 1, la mitad por octava sobre C4) | `0` | 0–1 |
+
+
+Los algoritmos (el número es el de `algoritmo`; una flecha, «modula a»; lo que sale por la derecha, suena):
+
+```text
+1. dos en serie (2 operadores; realimentación en el 2)
+   2 → 1 →
+```
+```lua
+bpm(96)
+local piano = fm{
+  ops = {
+    { ratio = 1, nivel = 1, a = 1, d = 1800, s = 0.25, r = 400, vel = 0.8 },
+    { ratio = 1, nivel = 0.35, a = 1, d = 600, s = 0.1, r = 400, vel = 0.9 },
+  },
+}
+track("piano", piano):melody("c3+eb3+g3 _ _ _  . . . .  bb2+d3+f3 _ _ _  . . . .")
 ```
 
 ### `kick{ opciones }`
@@ -5976,6 +6082,125 @@ track("bd", kick{ preset = "techno" }):steps("x . . .  xr4 . . .  x . . .  x . x
 cada golpe al nacer (con una curva, el valor del momento del golpe); los
 demás se mueven también dentro de un golpe. El paso alto contra la continua
 es fijo. Un `drive` alto con `quality = 1` pliega (ver arriba).
+
+### Síntesis FM (fm)
+
+`fm{...}` hace timbres que los synths de filtro no dan: campanas,
+marimbas, piano eléctrico, bajos metálicos, platos. Cada **operador** es un
+seno. Unos suenan (las **portadoras**) y otros no se oyen: mueven la fase de
+otro (los **moduladores**). Lo que se oye depende de dos cosas:
+
+- **El `ratio` del modulador** (su frecuencia frente a la de la nota). Un
+  ratio **entero** (1, 2, 3, 14) da un sonido **armónico**, con altura clara:
+  piano eléctrico, órgano, bajo. Un ratio **con decimales** (3,5, 1,41,
+  2,7) da parciales que no son armónicos de la nota: **inarmónico**,
+  campanas, metales, gongs.
+- **Su `nivel`**, que en un modulador es el **índice de modulación**: con
+  poco, casi un seno; con mucho, brillante y lleno de armónicos. Su
+  envolvente (`a`, `d`, `s`, `r`) cambia el brillo dentro de cada nota: un
+  modulador que cae deprisa da el «golpe que se suaviza» del piano
+  eléctrico.
+
+En una portadora, `nivel` es su volumen y su envolvente la del sonido. El
+operador de número más alto tiene **realimentación** (`fb`): se modula a sí
+mismo; hasta 0,3 calienta, hacia 0,6 se acerca a una sierra y cerca de 1
+suena a ruido. Cómo se conectan los operadores lo dice `algoritmo` (los
+dibujos, en [`fm`](#fm-opciones-)).
+
+**Un piano eléctrico:**
+
+```lua
+-- 34-fm-piano.lua
+bpm(92)
+-- Un piano eléctrico con dos operadores: la portadora (el 1) suena y el
+-- modulador (el 2, en 1:1) le da el brillo. La envolvente del modulador
+-- cae deprisa (d = 600, s = 0.1): cada nota empieza con un golpe brillante
+-- que se suaviza. Con vel2 = 0.9, tocar fuerte brilla más.
+local piano = fm{
+  ops = {
+    { ratio = 1, nivel = 1, a = 1, d = 1800, s = 0.25, r = 400, vel = 0.8, tecla = 0.2 },
+    { ratio = 1, nivel = 0.35, a = 1, d = 600, s = 0.1, r = 400, vel = 0.9, tecla = 0.5 },
+  },
+  fb = 0.1,
+}
+track("piano", piano)
+  :melody("c3+eb3+g3 _ _ _  . . bb2+d3+f3@0.6 _  _ _ . .  ab2+c3+eb3 _ _ _")
+  :gain(0.45)
+```
+
+**Una campana**, y la misma con un ratio entero, para oír la diferencia:
+
+```lua
+-- 35-fm-campana.lua
+bpm(100)
+-- Una campana: el modulador en un ratio con decimales (3,5) da parciales
+-- que no son armónicos de la nota, y se apaga más despacio que el golpe.
+-- Debajo, el mismo sonido de partida con el modulador en 2 (entero):
+-- suena armónico, más a órgano que a campana.
+track("campana", fm{ preset = "campana" })
+  :melody("c5 . . .  g4 . . .  eb5 . . .  . . . .")
+  :gain(0.7)
+track("armonica", fm{ preset = "campana", ratio2 = 2 })
+  :melody(". . . .  . . . .  . . . .  c4 . . .")
+  :gain(0.6)
+```
+
+**Los operadores** van en `ops`, del 1 en adelante, con `ratio`, `fino`
+(cents: unos pocos dan un batido lento), `fijo` (Hz que no siguen la nota:
+percusión metálica), `nivel`, `a`, `d`, `s`, `r` (ms), `vel` (cuánto sigue el
+nivel a la velocidad: en un modulador, más brillo al tocar fuerte) y
+`tecla` (con 1, la mitad de nivel por octava por encima de C4: las notas
+agudas, menos brillantes). Todos están también planos (`ratio2`, `nivel2`,
+`d2`...): así se cambia uno sin escribir la tabla, y así se automatizan
+`nivel` y `fino` (`nivel2 = ramp(0, 1, "4 compases")`, lanes, macros, mandos).
+
+**Sonidos de partida.** `preset = "piano_e"`, `"campana"` o `"metal"` (un
+charles: dos operadores con frecuencias fijas, índice alto y realimentación);
+lo demás de la tabla manda sobre ellos: `fm{ preset = "campana", ratio2 = 2 }`.
+
+**Notas y voces.** Es polifónico: 8 voces (`voices`), y con todas
+ocupadas la nueva se lleva la más antigua. Toca acordes (`c3+eb3+g3` en
+`melody`), `arp()`, la velocidad (`@0.5`), `!` (un 40 % más fuerte) y `/`
+(ligada: con `voices = 1` y `glide`, se desliza). `vib_hz`, `vib_prof` y
+`vib_ret` dan un vibrato que llega poco a poco; `cutoff`, un paso bajo a la
+salida; y por nota, `{lp=800}`.
+
+#### Paso a paso
+
+El índice de modulación, de un seno a brillante en cuatro compases:
+
+```lua
+bpm(100)
+track("f", fm{ ops = { { s = 1 }, { s = 1 } }, nivel2 = ramp(0, 1, "4 compases") })
+  :melody("c3 _ _ _  _ _ _ _  _ _ _ _  _ _ _ _")
+```
+
+Ratios enteros y con decimales: cambia `ratio2 = 2` por `3.5` o `1.41`:
+
+```lua
+bpm(100)
+track("f", fm{ ops = { { d = 2000, s = 0 }, { ratio = 2, nivel = 0.4, d = 1500, s = 0 } } })
+  :melody("c4 . . .  g3 . . .  c4 . . .  eb4 . . .")
+```
+
+La realimentación, de 0 a 1:
+
+```lua
+bpm(100)
+track("f", fm{ ops = { { s = 1 }, { s = 1, nivel = 0.2 } }, fb = ramp(0, 1, "4 compases") })
+  :melody("c3 _ _ _  _ _ _ _  _ _ _ _  _ _ _ _")
+```
+
+**Límites.** El índice máximo son 8 radianes (`nivel = 1` en un modulador)
+y la realimentación 1,6 radianes (`fb = 1`): más allá todo es ruido. Un
+operador que pasaría de la mitad de la frecuencia de muestreo (un ratio
+alto sobre una nota aguda) se va apagando desde el 40 % y se calla: no se
+pliega, pero esa nota pierde lo que ese operador ponía. Con índices altos y
+realimentación, el FM crea armónicos por encima de lo audible que se
+pliegan (aliasing). La envolvente de cada operador, su `ratio`, `fijo`,
+`vel` y `tecla` se fijan al cargar; se mueven en el tiempo su `nivel` y su
+`fino`, `fb`, `cutoff`, `level`, `pan`, `glide` y el vibrato. Por paso, solo
+su paso bajo (`{lp=800}`).
 
 ### Arpegios (arp)
 

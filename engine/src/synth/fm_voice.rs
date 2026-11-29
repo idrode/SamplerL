@@ -145,7 +145,7 @@ impl Voice {
             }
             // Sin continua (la realimentación la crea) y el paso bajo.
             x = self.filter[0].hp.next(x, b.kick_dc);
-            let lp = warp(p(CUTOFF), sr);
+            let lp = warp(self.kick_note.cutoff.unwrap_or_else(|| p(CUTOFF)), sr);
             x = self.filter[0].next(x, lp, 0.0, FilterMode::Lowpass);
             let accent = 1.0 + patch.accent.gain * p(ACCENT) * self.accent;
             let mut gain = accent * patch.level * p(LEVEL);

@@ -274,14 +274,18 @@ fn smooth_fx(fx: &Fx, param: &str) -> bool {
 
 /// Lo mismo para un parámetro del sintetizador (en cualquiera de ellos).
 /// El parámetro del núcleo número `index` es de este sintetizador: los del
-/// bombo (desde [`engine::synth::SWEEP`]) solo en un bombo, y en un bombo
-/// solo los suyos (si no, `synth.decay` de un acid movería el del bombo).
+/// bombo y el FM (desde [`engine::synth::SWEEP`]) solo en el suyo, y en un
+/// bombo o un FM solo los suyos (si no, `synth.decay` de un acid movería el
+/// del bombo).
 fn synth_has(patch: &engine::synth::Patch, index: usize) -> bool {
     use engine::synth::preset::Target;
+    let own = |params: &[engine::synth::preset::PresetParam]| {
+        params.iter().any(|p| p.target == Target::Param(index))
+    };
     if patch.kick.is_some() {
-        engine::synth::kick::PARAMS
-            .iter()
-            .any(|p| p.target == Target::Param(index))
+        own(&engine::synth::kick::PARAMS)
+    } else if patch.fm.is_some() {
+        own(&engine::synth::fm::PARAMS)
     } else {
         index < engine::synth::SWEEP
     }

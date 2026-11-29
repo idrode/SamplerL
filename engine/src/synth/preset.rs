@@ -336,13 +336,42 @@ pub(crate) const fn with_sub_block<const A: usize, const C: usize>(
     out
 }
 
+/// Un sonido de partida de un instrumento (`kick{ preset = "techno" }`,
+/// `fm{ preset = "campana" }`): su raíz y los valores de algunos de sus
+/// parámetros (los demás, los de siempre).
+#[derive(Debug, Clone, Copy)]
+pub struct Sound {
+    /// Los parámetros del instrumento (donde se buscan los de `values`).
+    pub params: &'static [PresetParam],
+    pub name: &'static str,
+    /// Qué es, para la guía y la ayuda.
+    pub summary: &'static str,
+    /// Raíz (nota MIDI).
+    pub root: i32,
+    pub values: &'static [(&'static str, f32)],
+}
+
+impl Sound {
+    /// Pone sus valores en el patch (su raíz la pone quien lo llama).
+    pub fn apply(&self, patch: &mut Patch) {
+        for &(name, value) in self.values {
+            self.params
+                .iter()
+                .find(|p| p.name == name)
+                .expect("cada valor de un sonido es un parámetro de su instrumento")
+                .set(patch, value);
+        }
+    }
+}
+
 /// Los instrumentos sintetizados.
-pub const PRESETS: [&Preset; 5] = [
+pub const PRESETS: [&Preset; 6] = [
     &super::acid::PRESET,
     &super::sub::PRESET,
     &super::subharm::PRESET,
     &super::sh101::PRESET,
     &super::kick::PRESET,
+    &super::fm::PRESET,
 ];
 
 /// El preset que se llama `name`.

@@ -1164,6 +1164,23 @@ fn check_table(ctx: &mut Ctx, open: usize, effect: &'static Effect, layer: bool)
                 if layer {
                     check_table(ctx, at, &api::LAYER_TABLE, false);
                 }
+                // Los operadores de un FM, cada uno en su tabla.
+                if effect.name == "fm" && key == "ops" {
+                    let inner: Vec<usize> = closing(&ctx.tokens, at)
+                        .map(|close| split(&ctx.tokens, at + 1, close))
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|r| {
+                            !r.is_empty()
+                                && ctx.tokens[r.start].sym("{")
+                                && closing(&ctx.tokens, r.start) == Some(r.end - 1)
+                        })
+                        .map(|r| r.start)
+                        .collect();
+                    for op in inner {
+                        check_table(ctx, op, &api::FM_OP_TABLE, false);
+                    }
+                }
             }
             Literal::Other => {}
         }
@@ -1478,6 +1495,10 @@ fn registry_param(tokens: &[Token], place: &Place) -> Option<&'static api::FxPar
                 return None;
             }
             let first = place.first.as_deref();
+            // Un operador del FM: `ops = { { ratio = … } }`.
+            if first == Some("capa:ops") && matches!(call, "fm" | "synth") {
+                return api::FM_OP_TABLE.param(key);
+            }
             // Una capa del subharm: `o1 = { level = … }`.
             if first.is_some_and(|f| f.starts_with("capa:")) {
                 return matches!(call, "subharm" | "synth")

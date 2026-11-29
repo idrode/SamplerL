@@ -219,32 +219,12 @@ pub fn patch(root: f32) -> Patch {
     patch
 }
 
-/// Un sonido de partida del bombo (`kick{ preset = "techno" }`): su raíz y
-/// los valores de algunos de sus parámetros (los demás, los de siempre).
-#[derive(Debug, Clone, Copy)]
-pub struct Sound {
-    pub name: &'static str,
-    /// Qué es, para la guía y la ayuda.
-    pub summary: &'static str,
-    /// Raíz (nota MIDI).
-    pub root: i32,
-    pub values: &'static [(&'static str, f32)],
-}
-
-impl Sound {
-    /// Pone sus valores en el patch (su raíz la pone quien lo llama).
-    pub fn apply(&self, patch: &mut Patch) {
-        for &(name, value) in self.values {
-            param(name)
-                .expect("cada valor de un sonido es un parámetro del bombo")
-                .set(patch, value);
-        }
-    }
-}
+pub use super::preset::Sound;
 
 /// Los sonidos de partida.
 pub const SOUNDS: [Sound; 4] = [
     Sound {
+        params: &PARAMS,
         name: "techno",
         summary: "seco y corto, con pegada: el de un cuatro por cuatro",
         root: 31,
@@ -262,6 +242,7 @@ pub const SOUNDS: [Sound; 4] = [
         ],
     },
     Sound {
+        params: &PARAMS,
         name: "sub",
         summary: "largo y grave, casi un seno: un sub kick de 808",
         root: 26,
@@ -280,6 +261,7 @@ pub const SOUNDS: [Sound; 4] = [
         ],
     },
     Sound {
+        params: &PARAMS,
         name: "break",
         summary: "click fuerte y cuerpo corto, para que corte sobre un break",
         root: 33,
@@ -297,6 +279,7 @@ pub const SOUNDS: [Sound; 4] = [
         ],
     },
     Sound {
+        params: &PARAMS,
         name: "dist",
         summary: "saturado y con cuerpo, al doble para que no zumbe",
         root: 31,

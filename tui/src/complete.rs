@@ -729,6 +729,23 @@ impl Scan {
 
     /// Efecto de la tabla abierta, si es la de `fx("efecto", { ... })`.
     fn fx_effect(&self) -> Option<&'static api::Effect> {
+        // La tabla de un operador dentro de la lista `ops` de un FM:
+        // `fm{ ops = { { ... } } }`.
+        if let [
+            ..,
+            Frame::Paren {
+                name, arg, strings, ..
+            },
+            Frame::Brace { .. },
+            Frame::Brace { .. },
+            Frame::Brace { .. },
+        ] = &self.frames[..]
+        {
+            let strings: Vec<Option<&str>> = strings.iter().map(Option::as_deref).collect();
+            if api::fm_call(name, *arg, &strings) {
+                return Some(&api::FM_OP_TABLE);
+            }
+        }
         // La tabla de una capa dentro de la de un subharm:
         // `subharm{ o1 = { ... } }` o `synth("subharm", { o1 = { ... } })`.
         if let [
@@ -1376,7 +1393,10 @@ mod tests {
     #[test]
     fn synth_offers_its_types_parameters_and_values() {
         let c = at(&format!("{SONG}local b = synth(\"|")).unwrap();
-        assert_eq!(labels(&c), ["acid", "sub", "subharm", "sh101", "kick"]);
+        assert_eq!(
+            labels(&c),
+            ["acid", "sub", "subharm", "sh101", "kick", "fm"]
+        );
         let c = at(&format!("{SONG}local b = synth(\"sub\", {{ wave = \"|")).unwrap();
         assert_eq!(labels(&c), ["sine", "triangle"]);
         let c = at(&format!("{SONG}local b = synth(\"acid\", {{ c|")).unwrap();
@@ -1396,6 +1416,19 @@ mod tests {
             "{}",
             h.description
         );
+    }
+
+    #[test]
+    fn fm_offers_the_keys_of_an_operator() {
+        let c = at(&format!("{SONG}local f = fm{{ ops = {{ {{ te|")).unwrap();
+        assert_eq!(labels(&c), ["tecla"]);
+        let c = at(&format!(
+            "{SONG}local f = synth(\"fm\", {{ ops = {{ {{}}, {{ fi|"
+        ))
+        .unwrap();
+        assert_eq!(labels(&c), ["fino", "fijo"]);
+        let c = at(&format!("{SONG}local f = fm{{ niv|")).unwrap();
+        assert_eq!(labels(&c), ["nivel1", "nivel2", "nivel3", "nivel4"]);
     }
 
     #[test]

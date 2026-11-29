@@ -468,6 +468,7 @@ enum Plays {
         mono: bool,
         layers: bool,
         kick: bool,
+        fm: bool,
     },
 }
 
@@ -480,6 +481,7 @@ impl Plays {
                 mono: s.patch.mono,
                 layers: s.patch.layers.is_some(),
                 kick: s.patch.kick.is_some(),
+                fm: s.patch.fm.is_some(),
             },
         }
     }
@@ -2515,6 +2517,21 @@ impl ScriptHost {
                 g(lua, "sh101")?;
                 let def = synth_options(lua, "sh101", options.as_ref())?;
                 let site = note_synth(lua, &st, "sh101", None, options.as_ref());
+                Ok(SynthHandle {
+                    def,
+                    sample_rate: rate,
+                    site,
+                })
+            })?,
+        )?;
+        let g = guard.clone();
+        let st = state.clone();
+        globals.set(
+            "fm",
+            lua.create_function(move |lua, options: Option<Table>| {
+                g(lua, "fm")?;
+                let def = synth_options(lua, "fm", options.as_ref())?;
+                let site = note_synth(lua, &st, "fm", None, options.as_ref());
                 Ok(SynthHandle {
                     def,
                     sample_rate: rate,
@@ -4784,6 +4801,136 @@ impl UserData for SynthHandle {
     }
 }
 
+/// Un parámetro numérico de un sintetizador (`name`, del preset), con su
+/// rango y, si admite, su curva.
+#[allow(clippy::too_many_arguments)]
+fn synth_number(
+    lua: &Lua,
+    who: &str,
+    preset: &engine::synth::preset::Preset,
+    name: &str,
+    value: Value,
+    patch: &mut engine::synth::Patch,
+    curves: &mut engine::synth::SynthCurves,
+) -> mlua::Result<()> {
+    let p = preset
+        .param(name)
+        .expect("cada parámetro numérico del registro está en el motor");
+    let (fixed, curve) =
+        number_or_curve(lua, &format!("{who}: {name}"), name, value, (p.min, p.max))?;
+    if !(p.min..=p.max).contains(&fixed) {
+        return Err(fail(
+            lua,
+            format!(
+                "{who}: {name} = {fixed} fuera de rango ({} a {})",
+                p.min, p.max
+            ),
+        ));
+    }
+    use engine::synth::preset::Target;
+    let integer = matches!(
+        p.target,
+        Target::SubDiv
+            | Target::Voices
+            | Target::Hpf
+            | Target::Quality
+            | Target::LfoSync
+            | Target::Algorithm
+    );
+    if integer && fixed.fract() != 0.0 {
+        return Err(fail(
+            lua,
+            format!(
+                "{who}: {name} es un entero ({} a {}), no {fixed}",
+                p.min, p.max
+            ),
+        ));
+    }
+    if matches!(p.target, Target::OpFixed(_)) && fixed > 0.0 && fixed < 1.0 {
+        return Err(fail(
+            lua,
+            format!("{who}: {name} = {fixed}: la frecuencia fija va de 1 a 20000 Hz (0, sin ella)"),
+        ));
+    }
+    p.set(patch, fixed);
+    if let Some((index, curve)) = curve.and_then(|c| p.curve(c)) {
+        curves[index] = Some(curve);
+    }
+    Ok(())
+}
+
+/// La tabla `ops` de un FM: una tabla por operador (desde el 1), con las
+/// claves de [`api::FM_OP_PARAMS`], que van a las planas (`ratio` del 2 es
+/// `ratio2`). Devuelve cuántos operadores trae.
+fn fm_ops(
+    lua: &Lua,
+    who: &str,
+    preset: &engine::synth::preset::Preset,
+    value: Value,
+    patch: &mut engine::synth::Patch,
+    curves: &mut engine::synth::SynthCurves,
+) -> mlua::Result<usize> {
+    let Value::Table(list) = value else {
+        return Err(fail(
+            lua,
+            format!(
+                "{who}: ops es una tabla de operadores ({{ {{ ratio = 1 }}, {{ ratio = 2 }} }})"
+            ),
+        ));
+    };
+    let mut count = 0;
+    for (i, item) in list.sequence_values::<Value>().enumerate() {
+        let n = i + 1;
+        if n > engine::synth::fm::OPS {
+            return Err(fail(
+                lua,
+                format!(
+                    "{who}: ops tiene como mucho {} operadores",
+                    engine::synth::fm::OPS
+                ),
+            ));
+        }
+        let Value::Table(op) = item? else {
+            return Err(fail(
+                lua,
+                format!(
+                    "{who}: el operador {n} de ops es una tabla ({{ ratio = 1, nivel = 0.5 }})"
+                ),
+            ));
+        };
+        for pair in op.pairs::<Value, Value>() {
+            let (key, value) = pair?;
+            let key = match &key {
+                Value::String(k) => k.to_str()?.to_string(),
+                other => {
+                    return Err(fail(
+                        lua,
+                        format!(
+                            "{who}: operador {n}: clave no válida ({})",
+                            other.type_name()
+                        ),
+                    ));
+                }
+            };
+            let Some(param) = api::FM_OP_PARAMS.iter().find(|p| p.name == key) else {
+                return Err(fail(
+                    lua,
+                    format!(
+                        "{who}: operador {n}: clave desconocida \"{key}\" (hay: {})",
+                        names(api::FM_OP_PARAMS.iter().map(|p| p.name))
+                    ),
+                ));
+            };
+            if is_curve(&value) {
+                no_curve(lua, &format!("{who}: operador {n}"), param)?;
+            }
+            synth_number(lua, who, preset, &format!("{key}{n}"), value, patch, curves)?;
+        }
+        count = n;
+    }
+    Ok(count)
+}
+
 /// Lee `synth(tipo, { ... })` (tipos y claves del registro
 /// [`api::SYNTHS`]).
 fn synth_options(lua: &Lua, kind: &str, table: Option<&Table>) -> mlua::Result<InstrumentDef> {
@@ -4803,10 +4950,11 @@ fn synth_options(lua: &Lua, kind: &str, table: Option<&Table>) -> mlua::Result<I
     let mut patch = preset.patch(root as f32);
     let mut curves = [None; engine::synth::PARAM_COUNT];
     let mut seed = None;
+    let mut ops_written = 0;
     // Un sonido de partida del bombo va primero: lo demás de la tabla
     // manda sobre él.
     if let Some(table) = table
-        && registered.name == "kick"
+        && matches!(registered.name, "kick" | "fm")
     {
         let chosen: Value = table.get("preset")?;
         if is_curve(&chosen)
@@ -4815,15 +4963,19 @@ fn synth_options(lua: &Lua, kind: &str, table: Option<&Table>) -> mlua::Result<I
             no_curve(lua, &who, param)?;
         }
         if !chosen.is_nil() {
+            let sounds: &[engine::synth::preset::Sound] = match registered.name {
+                "kick" => &engine::synth::kick::SOUNDS,
+                _ => &engine::synth::fm::SOUNDS,
+            };
             let sound = match &chosen {
-                Value::String(name) => engine::synth::kick::sound(name.to_str()?.as_ref()),
+                Value::String(name) => {
+                    let name = name.to_str()?;
+                    sounds.iter().find(|s| s.name == name.as_ref() as &str)
+                }
                 _ => None,
             };
             let sound = sound.ok_or_else(|| {
-                let names: Vec<String> = engine::synth::kick::SOUNDS
-                    .iter()
-                    .map(|s| format!("\"{}\"", s.name))
-                    .collect();
+                let names: Vec<String> = sounds.iter().map(|s| format!("\"{}\"", s.name)).collect();
                 fail(lua, format!("{who}: preset es {}", or_list(&names)))
             })?;
             sound.apply(&mut patch);
@@ -4895,7 +5047,10 @@ fn synth_options(lua: &Lua, kind: &str, table: Option<&Table>) -> mlua::Result<I
                         }
                     }
                 }
-                layer if engine::synth::LAYER_NAMES.contains(&layer) => {
+                layer
+                    if registered.name == "subharm"
+                        && engine::synth::LAYER_NAMES.contains(&layer) =>
+                {
                     let i = engine::synth::LAYER_NAMES
                         .iter()
                         .position(|n| *n == layer)
@@ -4954,50 +5109,24 @@ fn synth_options(lua: &Lua, kind: &str, table: Option<&Table>) -> mlua::Result<I
                         ));
                     }
                 },
-                name => {
-                    let p = preset
-                        .param(name)
-                        .expect("cada parámetro numérico del registro está en el motor");
-                    let (fixed, curve) = number_or_curve(
-                        lua,
-                        &format!("{who}: {name}"),
-                        name,
-                        value,
-                        (p.min, p.max),
-                    )?;
-                    if !(p.min..=p.max).contains(&fixed) {
-                        return Err(fail(
-                            lua,
-                            format!(
-                                "{who}: {name} = {fixed} fuera de rango ({} a {})",
-                                p.min, p.max
-                            ),
-                        ));
-                    }
-                    use engine::synth::preset::Target;
-                    let integer = matches!(
-                        p.target,
-                        Target::SubDiv
-                            | Target::Voices
-                            | Target::Hpf
-                            | Target::Quality
-                            | Target::LfoSync
-                    );
-                    if integer && fixed.fract() != 0.0 {
-                        return Err(fail(
-                            lua,
-                            format!(
-                                "{who}: {name} es un entero ({} a {}), no {fixed}",
-                                p.min, p.max
-                            ),
-                        ));
-                    }
-                    p.set(&mut patch, fixed);
-                    if let Some((index, curve)) = curve.and_then(|c| p.curve(c)) {
-                        curves[index] = Some(curve);
-                    }
+                "ops" => {
+                    ops_written = fm_ops(lua, &who, preset, value, &mut patch, &mut curves)?;
                 }
+                name => synth_number(lua, &who, preset, name, value, &mut patch, &mut curves)?,
             }
+        }
+    }
+    if let Some(fm) = &patch.fm {
+        let algo = fm.algorithm();
+        if ops_written > algo.ops {
+            return Err(fail(
+                lua,
+                format!(
+                    "{who}: ops tiene {ops_written} operadores y el algoritmo {} usa {}",
+                    fm.algorithm + 1,
+                    algo.ops
+                ),
+            ));
         }
     }
     patch.root = root as f32;
@@ -6961,18 +7090,25 @@ fn checked_steps(
             });
         fail(lua, format!("steps: {e}{hint}"))
     })?;
-    if matches!(plays, Plays::Synth { kick: true, .. }) {
-        // En un bombo, `{lp=800}` es su paso bajo en ese golpe.
+    if matches!(
+        plays,
+        Plays::Synth { kick: true, .. } | Plays::Synth { fm: true, .. }
+    ) {
+        // En un bombo o un FM, `{lp=800}` es su paso bajo en ese golpe.
+        let (what, keys): (&str, &[&str]) = if matches!(plays, Plays::Synth { fm: true, .. }) {
+            ("un FM", &["cutoff"])
+        } else {
+            ("un bombo", api::KICK_STEP_KEYS)
+        };
         for step in steps.iter_mut().flatten() {
             if let Some(chain) = step.fx.take() {
                 let cutoff = kick_lowpass(&chain).ok_or_else(|| {
                     fail(
                         lua,
                         format!(
-                            "steps: \"{track}\" es un bombo: en sus llaves van {} o {{lp=...}} \
+                            "steps: \"{track}\" es {what}: en sus llaves van {} o {{lp=...}} \
                              (su paso bajo, sin q ni rampa); los demás efectos, en la pista (:fx)",
-                            api::KICK_STEP_KEYS
-                                .iter()
+                            keys.iter()
                                 .map(|k| format!("{{{k}=...}}"))
                                 .collect::<Vec<_>>()
                                 .join(", ")
@@ -7030,13 +7166,38 @@ fn checked_steps(
                 ),
             ));
         }
-        if step.kick.is_some() && !matches!(plays, Plays::Synth { kick: true, .. }) {
+        if let Some(kick) = &step.kick
+            && matches!(plays, Plays::Synth { fm: true, .. })
+            && kick
+                .fields()
+                .iter()
+                .any(|&(k, v)| v.is_some() && k != engine::synth::CUTOFF)
+        {
+            return Err(fail(
+                lua,
+                format!(
+                    "steps: \"{track}\" es un FM: por paso solo su paso bajo ({{lp=800}} o {{cutoff=800}})"
+                ),
+            ));
+        }
+        if step.kick.is_some()
+            && !matches!(
+                plays,
+                Plays::Synth { kick: true, .. } | Plays::Synth { fm: true, .. }
+            )
+        {
             return Err(fail(
                 lua,
                 format!(
                     "steps: {{{}=...}} es del bombo (\"{track}\" no lo es); usa kick{{...}}",
                     api::KICK_STEP_KEYS.join(",")
                 ),
+            ));
+        }
+        if matches!(plays, Plays::Synth { fm: true, .. }) && step.sub.is_some() {
+            return Err(fail(
+                lua,
+                format!("steps: \"{track}\" es un FM: no tiene bloque sub ({{sub=...}})"),
             ));
         }
         if matches!(plays, Plays::Synth { kick: true, .. }) && step.sub.is_some() {

@@ -241,6 +241,7 @@ const AT_LOAD: &str = "se aplica al cargar, en el hilo de control (el sample o e
 const STRUCTURE: &str =
     "cambia cuántas cosas suenan, no cómo suenan: entra con el patrón al compás";
 const SEED: &str = "es la semilla del azar: entre dos semillas no hay nada continuo";
+const FM_SOUND: &str = "es del sonido del operador y se fija con el sintetizador al cargar; lo que se mueve en el tiempo es su nivel (`nivelN`) y su fino (`finoN`)";
 const ARP_LOAD: &str =
     "es una opción del arpegio: se calcula una vez al cargar el script, no suena en el tiempo";
 const KICK_PHASE: &str = "es dónde empieza la onda de cada golpe y se fija con el bombo al cargar; para un golpe distinto, otro `kick{...}` en otra sección";
@@ -1798,12 +1799,12 @@ pub const FUNCTIONS: &[Function] = &[
               la siguiente: sin golpes al arrancar ni clics entre notas; en él, el \
               accent es un 40 % más fuerte). Y `\"subharm\"`, dos osciladores con dos \
               subs cada uno que dividen la frecuencia y el compás (ver `subharm`), \
-              `\"sh101\"`, un monosynth de bajo y lead (ver `sh101`), y `\"kick\"`, \
-              un bombo (ver `kick`).",
+              `\"sh101\"`, un monosynth de bajo y lead (ver `sh101`), `\"kick\"`, \
+              un bombo (ver `kick`), y `\"fm\"`, síntesis FM (ver `fm`).",
         params: &[
             Param {
                 name: "tipo",
-                description: "`\"acid\"`, `\"sub\"`, `\"subharm\"`, `\"sh101\"` o `\"kick\"`",
+                description: "`\"acid\"`, `\"sub\"`, `\"subharm\"`, `\"sh101\"`, `\"kick\"` o `\"fm\"`",
             },
             Param {
                 name: "opciones",
@@ -1890,6 +1891,46 @@ pub const FUNCTIONS: &[Function] = &[
              glide = 80, glide_mode = \"auto\",\n\
              }\n\
              track(\"bass\", bass):melody(\"c . c c/  eb . c . g1 . bb1 c/  . c eb f\")\n",
+        ),
+    },
+    Function {
+        name: "fm",
+        receiver: Receiver::Global,
+        signature: "fm{ opciones }",
+        returns: Some(Receiver::Instrument),
+        summary: "Síntesis FM: senos que se modulan la fase unos a otros (campanas, piano eléctrico, bajos metálicos).",
+        doc: "Lo mismo que `synth(\"fm\", { ... })`. Cada operador es un seno con su \
+              frecuencia (la de la nota por su `ratio`, o fija en Hz con `fijo`), su \
+              `fino`, su `nivel` y su envolvente (`a`, `d`, `s`, `r` en ms). Las \
+              portadoras suenan (su nivel es su volumen); los moduladores desplazan \
+              la fase de otros (su nivel es el índice de modulación: más, más \
+              brillante). Un `ratio` entero da un sonido armónico; con decimales \
+              (3,5, 1,41), inarmónico: campanas y metales. El operador de número \
+              más alto tiene realimentación (`fb`). Cómo se conectan lo dice \
+              `algoritmo` (ver la tabla). Los operadores van en `ops = { { ... }, \
+              { ... } }` (el primero es el 1) o planos (`ratio2`, `nivel2`...: así \
+              se automatizan con `ramp()`, `lfo()`, lanes, macros y mandos el \
+              `nivel` y el `fino`). Polifónico (`voices`, 8 por defecto; la nueva \
+              roba la más antigua; con 1, mono con legato y `glide`), con \
+              vibrato (`vib_hz`, `vib_prof`, `vib_ret`), paso bajo a la salida \
+              (`cutoff`), `level` y `pan`. Por paso, `!` (accent), `/` (ligada) y \
+              la velocidad (`@`), que mueve el nivel de cada operador según su \
+              `vel`. `preset` parte de un sonido (`\"piano_e\"`, `\"campana\"`, \
+              `\"metal\"`) y lo demás de la tabla manda sobre él.",
+        params: &[Param {
+            name: "opciones",
+            description: "tabla con sus parámetros (ver abajo)",
+        }],
+        template: "fm{ preset = \"${piano_e}\" }",
+        example: Some(
+            "bpm(96)\n\
+             local piano = fm{\n  \
+             ops = {\n    \
+             { ratio = 1, nivel = 1, a = 1, d = 1800, s = 0.25, r = 400, vel = 0.8 },\n    \
+             { ratio = 1, nivel = 0.35, a = 1, d = 600, s = 0.1, r = 400, vel = 0.9 },\n  \
+             },\n\
+             }\n\
+             track(\"piano\", piano):melody(\"c3+eb3+g3 _ _ _  . . . .  bb2+d3+f3 _ _ _  . . . .\")\n",
         ),
     },
     Function {
@@ -5117,6 +5158,614 @@ pub const KICK_PARAMS: &[FxParam] = &[
     },
 ];
 
+/// Parámetros de `fm{ ... }` (los rangos y los valores por defecto de
+/// los numéricos son los de `engine::synth::fm::PARAMS`; un test lo
+/// comprueba): los globales, `ops` y los de cada operador también planos
+/// (`nivel2`, `fino1`...), que son los que se automatizan.
+pub const FM_PARAMS: &[FxParam] = &[
+    FxParam {
+        name: "root",
+        description: "la nota que suena con 0 semitonos (`melody` sin octava toca en la suya)",
+        default: Some("\"C3\""),
+        valid: "una nota (`\"C3\"`) o un número MIDI (0–127)",
+        values: &[],
+        template: "root = \"${C3}\"",
+        automate: Auto::No(INSTRUMENT),
+    },
+    FxParam {
+        name: "preset",
+        description: "un sonido de partida: `piano_e` (piano eléctrico), `campana` o `metal` (percusión metálica con frecuencias fijas); lo demás de la tabla manda sobre él",
+        default: Some("ninguno"),
+        valid: "`\"piano_e\"`, `\"campana\"` o `\"metal\"`",
+        values: &["piano_e", "campana", "metal"],
+        template: "preset = \"${campana}\"",
+        automate: Auto::No(DISCRETE),
+    },
+    FxParam {
+        name: "algoritmo",
+        description: "cómo se conectan los operadores (ver la tabla de algoritmos)",
+        default: Some("1"),
+        valid: "1–1",
+        values: &[],
+        template: "algoritmo = ${1}",
+        automate: Auto::No(STRUCTURE),
+    },
+    FxParam {
+        name: "ops",
+        description: "los operadores, del 1 al 4: una tabla por operador con `ratio`, `fino`, `fijo`, `nivel`, `a`, `d`, `s`, `r`, `vel` y `tecla` (ver «la tabla de un operador»)",
+        default: Some("los del sonido"),
+        valid: "de 1 a tantas tablas como operadores use el algoritmo",
+        values: &[],
+        template: "ops = { { ratio = ${1}, nivel = ${1} }, { ratio = ${2}, nivel = ${0.4}, d = ${300}, s = ${0} } }",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "level",
+        description: "nivel de salida",
+        default: Some("1"),
+        valid: "0–1",
+        values: &[],
+        template: "level = ${0.8}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "pan",
+        description: "pan (potencia constante)",
+        default: Some("0"),
+        valid: "-1–1",
+        values: &[],
+        template: "pan = ${0}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "fb",
+        description: "realimentación del operador que la tiene (el de número más alto): de 0 a 0,3 calienta el modulador, hacia 0,6 da una sierra y cerca de 1 ruido",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "fb = ${0.2}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "cutoff",
+        description: "corte del paso bajo (12 dB/oct, sin resonancia) a la salida, en Hz (20000: abierto)",
+        default: Some("20000"),
+        valid: "20–20000",
+        values: &[],
+        template: "cutoff = ${6000}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "glide",
+        description: "lo que tarda una nota ligada (`/`) en llegar a su altura, en ms",
+        default: Some("0"),
+        valid: "0–2000",
+        values: &[],
+        template: "glide = ${60}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "voices",
+        description: "voces a la vez (1: mono con legato); con todas ocupadas, la nueva roba la más antigua",
+        default: Some("8"),
+        valid: "1–8",
+        values: &[],
+        template: "voices = ${4}",
+        automate: Auto::No(STRUCTURE),
+    },
+    FxParam {
+        name: "vib_hz",
+        description: "velocidad del vibrato, en Hz",
+        default: Some("5"),
+        valid: "0.05–30",
+        values: &[],
+        template: "vib_hz = ${5}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "vib_prof",
+        description: "profundidad del vibrato, en semitonos (0, sin vibrato)",
+        default: Some("0"),
+        valid: "0–12",
+        values: &[],
+        template: "vib_prof = ${0.2}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "vib_ret",
+        description: "lo que tarda el vibrato en llegar a su profundidad desde cada nota, en ms",
+        default: Some("0"),
+        valid: "0–5000",
+        values: &[],
+        template: "vib_ret = ${300}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "ratio1",
+        description: "operador 1: múltiplo de la frecuencia de la nota (enteros, armónico; con decimales, inarmónico: campanas)",
+        default: Some("1"),
+        valid: "0.0625–32",
+        values: &[],
+        template: "ratio1 = ${2}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "fino1",
+        description: "operador 1: desafinación, en cents (unos pocos, un batido lento)",
+        default: Some("0"),
+        valid: "-100–100",
+        values: &[],
+        template: "fino1 = ${7}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "fijo1",
+        description: "operador 1: frecuencia fija en Hz, que no sigue la nota (percusión metálica); 0, la de la nota",
+        default: Some("0"),
+        valid: "0–20000",
+        values: &[],
+        template: "fijo1 = ${1000}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "nivel1",
+        description: "operador 1: volumen si suena (portadora) o índice de modulación si modula (con 1, 8 radianes: brillante; poco, casi un seno)",
+        default: Some("1"),
+        valid: "0–1",
+        values: &[],
+        template: "nivel1 = ${0.5}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "a1",
+        description: "operador 1: ataque de su envolvente, en ms",
+        default: Some("2"),
+        valid: "0–10000",
+        values: &[],
+        template: "a1 = ${2}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "d1",
+        description: "operador 1: decay de su envolvente, en ms",
+        default: Some("600"),
+        valid: "1–10000",
+        values: &[],
+        template: "d1 = ${400}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "s1",
+        description: "operador 1: sustain de su envolvente",
+        default: Some("0.5"),
+        valid: "0–1",
+        values: &[],
+        template: "s1 = ${0.2}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "r1",
+        description: "operador 1: release de su envolvente, en ms",
+        default: Some("300"),
+        valid: "0–10000",
+        values: &[],
+        template: "r1 = ${300}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "vel1",
+        description: "operador 1: sensibilidad a la velocidad (0, igual siempre; 1, el nivel la sigue: en un modulador, más brillo al tocar fuerte)",
+        default: Some("1"),
+        valid: "0–1",
+        values: &[],
+        template: "vel1 = ${0.8}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "tecla1",
+        description: "operador 1: seguimiento de teclado del nivel (con 1, la mitad por octava por encima de C4: las agudas, menos brillantes)",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "tecla1 = ${0.3}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "ratio2",
+        description: "operador 2: múltiplo de la frecuencia de la nota (enteros, armónico; con decimales, inarmónico: campanas)",
+        default: Some("1"),
+        valid: "0.0625–32",
+        values: &[],
+        template: "ratio2 = ${2}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "fino2",
+        description: "operador 2: desafinación, en cents (unos pocos, un batido lento)",
+        default: Some("0"),
+        valid: "-100–100",
+        values: &[],
+        template: "fino2 = ${7}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "fijo2",
+        description: "operador 2: frecuencia fija en Hz, que no sigue la nota (percusión metálica); 0, la de la nota",
+        default: Some("0"),
+        valid: "0–20000",
+        values: &[],
+        template: "fijo2 = ${1000}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "nivel2",
+        description: "operador 2: volumen si suena (portadora) o índice de modulación si modula (con 1, 8 radianes: brillante; poco, casi un seno)",
+        default: Some("0.35"),
+        valid: "0–1",
+        values: &[],
+        template: "nivel2 = ${0.5}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "a2",
+        description: "operador 2: ataque de su envolvente, en ms",
+        default: Some("2"),
+        valid: "0–10000",
+        values: &[],
+        template: "a2 = ${2}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "d2",
+        description: "operador 2: decay de su envolvente, en ms",
+        default: Some("400"),
+        valid: "1–10000",
+        values: &[],
+        template: "d2 = ${400}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "s2",
+        description: "operador 2: sustain de su envolvente",
+        default: Some("0.2"),
+        valid: "0–1",
+        values: &[],
+        template: "s2 = ${0.2}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "r2",
+        description: "operador 2: release de su envolvente, en ms",
+        default: Some("300"),
+        valid: "0–10000",
+        values: &[],
+        template: "r2 = ${300}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "vel2",
+        description: "operador 2: sensibilidad a la velocidad (0, igual siempre; 1, el nivel la sigue: en un modulador, más brillo al tocar fuerte)",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "vel2 = ${0.8}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "tecla2",
+        description: "operador 2: seguimiento de teclado del nivel (con 1, la mitad por octava por encima de C4: las agudas, menos brillantes)",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "tecla2 = ${0.3}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "ratio3",
+        description: "operador 3: múltiplo de la frecuencia de la nota (enteros, armónico; con decimales, inarmónico: campanas)",
+        default: Some("1"),
+        valid: "0.0625–32",
+        values: &[],
+        template: "ratio3 = ${2}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "fino3",
+        description: "operador 3: desafinación, en cents (unos pocos, un batido lento)",
+        default: Some("0"),
+        valid: "-100–100",
+        values: &[],
+        template: "fino3 = ${7}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "fijo3",
+        description: "operador 3: frecuencia fija en Hz, que no sigue la nota (percusión metálica); 0, la de la nota",
+        default: Some("0"),
+        valid: "0–20000",
+        values: &[],
+        template: "fijo3 = ${1000}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "nivel3",
+        description: "operador 3: volumen si suena (portadora) o índice de modulación si modula (con 1, 8 radianes: brillante; poco, casi un seno)",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "nivel3 = ${0.5}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "a3",
+        description: "operador 3: ataque de su envolvente, en ms",
+        default: Some("2"),
+        valid: "0–10000",
+        values: &[],
+        template: "a3 = ${2}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "d3",
+        description: "operador 3: decay de su envolvente, en ms",
+        default: Some("400"),
+        valid: "1–10000",
+        values: &[],
+        template: "d3 = ${400}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "s3",
+        description: "operador 3: sustain de su envolvente",
+        default: Some("0.2"),
+        valid: "0–1",
+        values: &[],
+        template: "s3 = ${0.2}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "r3",
+        description: "operador 3: release de su envolvente, en ms",
+        default: Some("300"),
+        valid: "0–10000",
+        values: &[],
+        template: "r3 = ${300}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "vel3",
+        description: "operador 3: sensibilidad a la velocidad (0, igual siempre; 1, el nivel la sigue: en un modulador, más brillo al tocar fuerte)",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "vel3 = ${0.8}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "tecla3",
+        description: "operador 3: seguimiento de teclado del nivel (con 1, la mitad por octava por encima de C4: las agudas, menos brillantes)",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "tecla3 = ${0.3}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "ratio4",
+        description: "operador 4: múltiplo de la frecuencia de la nota (enteros, armónico; con decimales, inarmónico: campanas)",
+        default: Some("1"),
+        valid: "0.0625–32",
+        values: &[],
+        template: "ratio4 = ${2}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "fino4",
+        description: "operador 4: desafinación, en cents (unos pocos, un batido lento)",
+        default: Some("0"),
+        valid: "-100–100",
+        values: &[],
+        template: "fino4 = ${7}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "fijo4",
+        description: "operador 4: frecuencia fija en Hz, que no sigue la nota (percusión metálica); 0, la de la nota",
+        default: Some("0"),
+        valid: "0–20000",
+        values: &[],
+        template: "fijo4 = ${1000}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "nivel4",
+        description: "operador 4: volumen si suena (portadora) o índice de modulación si modula (con 1, 8 radianes: brillante; poco, casi un seno)",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "nivel4 = ${0.5}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "a4",
+        description: "operador 4: ataque de su envolvente, en ms",
+        default: Some("2"),
+        valid: "0–10000",
+        values: &[],
+        template: "a4 = ${2}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "d4",
+        description: "operador 4: decay de su envolvente, en ms",
+        default: Some("400"),
+        valid: "1–10000",
+        values: &[],
+        template: "d4 = ${400}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "s4",
+        description: "operador 4: sustain de su envolvente",
+        default: Some("0.2"),
+        valid: "0–1",
+        values: &[],
+        template: "s4 = ${0.2}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "r4",
+        description: "operador 4: release de su envolvente, en ms",
+        default: Some("300"),
+        valid: "0–10000",
+        values: &[],
+        template: "r4 = ${300}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "vel4",
+        description: "operador 4: sensibilidad a la velocidad (0, igual siempre; 1, el nivel la sigue: en un modulador, más brillo al tocar fuerte)",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "vel4 = ${0.8}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "tecla4",
+        description: "operador 4: seguimiento de teclado del nivel (con 1, la mitad por octava por encima de C4: las agudas, menos brillantes)",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "tecla4 = ${0.3}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "seed",
+        description: "no cambia el sonido (los operadores empiezan en fase 0): está por coherencia con los demás synths",
+        default: Some("del nombre"),
+        valid: "entero de 0 en adelante",
+        values: &[],
+        template: "seed = ${1}",
+        automate: Auto::No(SEED),
+    },
+];
+
+/// Las claves de la tabla de un operador (`ops = { { ratio = 1 } }`):
+/// cada una es la plana con el número del operador (`ratio` del 2 es
+/// `ratio2`).
+pub const FM_OP_PARAMS: &[FxParam] = &[
+    FxParam {
+        name: "ratio",
+        description: "múltiplo de la frecuencia de la nota (enteros, armónico; con decimales, inarmónico)",
+        default: Some("1"),
+        valid: "0.0625–32",
+        values: &[],
+        template: "ratio = ${2}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "fino",
+        description: "desafinación, en cents",
+        default: Some("0"),
+        valid: "-100–100",
+        values: &[],
+        template: "fino = ${7}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "fijo",
+        description: "frecuencia fija en Hz, que no sigue la nota; 0, la de la nota",
+        default: Some("0"),
+        valid: "0–20000",
+        values: &[],
+        template: "fijo = ${1000}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "nivel",
+        description: "volumen si suena o índice de modulación si modula (con 1, 8 radianes)",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "nivel = ${0.5}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "a",
+        description: "ataque de su envolvente, en ms",
+        default: Some("2"),
+        valid: "0–10000",
+        values: &[],
+        template: "a = ${2}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "d",
+        description: "decay de su envolvente, en ms",
+        default: Some("400"),
+        valid: "1–10000",
+        values: &[],
+        template: "d = ${400}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "s",
+        description: "sustain de su envolvente",
+        default: Some("0.2"),
+        valid: "0–1",
+        values: &[],
+        template: "s = ${0.2}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "r",
+        description: "release de su envolvente, en ms",
+        default: Some("300"),
+        valid: "0–10000",
+        values: &[],
+        template: "r = ${300}",
+        automate: Auto::No(ENVELOPE),
+    },
+    FxParam {
+        name: "vel",
+        description: "sensibilidad a la velocidad",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "vel = ${0.8}",
+        automate: Auto::No(FM_SOUND),
+    },
+    FxParam {
+        name: "tecla",
+        description: "seguimiento de teclado del nivel (con 1, la mitad por octava sobre C4)",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "tecla = ${0.3}",
+        automate: Auto::No(FM_SOUND),
+    },
+];
+
+/// La tabla de un operador, como un efecto (autocompletado, ayuda y
+/// linter).
+pub static FM_OP_TABLE: Effect = Effect {
+    name: "operador",
+    aliases: &[],
+    summary: "Un operador del FM: su frecuencia, su nivel y su envolvente.",
+    params: FM_OP_PARAMS,
+    template: "{ ratio = ${1}, nivel = ${0.5}, a = ${2}, d = ${400}, s = ${0.2}, r = ${300} }",
+};
+
+/// Si la tabla `arg` de `name` es la de un FM (para las de sus operadores).
+pub fn fm_call(name: &str, arg: usize, strings: &[Option<&str>]) -> bool {
+    match (name, arg) {
+        ("fm", 0) => true,
+        ("synth", 1) => strings.first().copied().flatten() == Some("fm"),
+        _ => false,
+    }
+}
+
 /// Los tipos de `synth(tipo, { ... })`, como efectos (para el
 /// autocompletado, la ayuda y la guía).
 pub const SYNTHS: &[Effect] = &[
@@ -5154,6 +5803,13 @@ pub const SYNTHS: &[Effect] = &[
         summary: "Bombo: un seno con barrido de pitch, click de ruido, saturación y paso bajo, mono con choke.",
         params: KICK_PARAMS,
         template: "{ sweep = ${250}, sweep_t = ${40}, decay = ${320}, click = ${0.3} }",
+    },
+    Effect {
+        name: "fm",
+        aliases: &[],
+        summary: "Síntesis FM: operadores seno que se modulan la fase, con realimentación, polifónico.",
+        params: FM_PARAMS,
+        template: "{ preset = \"${piano_e}\" }",
     },
 ];
 
@@ -6490,6 +7146,7 @@ pub fn call_table(name: &str, arg: usize, strings: &[Option<&str>]) -> Option<&'
         ("subharm", 0) => synth("subharm"),
         ("sh101", 0) => synth("sh101"),
         ("kick", 0) => synth("kick"),
+        ("fm", 0) => synth("fm"),
         ("grains", 0) | ("freeze", 1) => Some(&GRAINS_TABLE),
         ("auto", 2) | ("lane", 1) => Some(&LANE_TABLE),
         ("punchcard" | "pianoroll" | "scope" | "spectrum" | "pitchwheel" | "spiral", 0) => {
@@ -6743,6 +7400,24 @@ pub fn guide_markdown() -> String {
                 out.push_str(&params_table("Dispositivo", MOD_DEVICES));
             }
             (Receiver::Global, "synth") => out.push_str(&params_table("Tipo", SYNTHS)),
+            (Receiver::Global, "fm") => {
+                out.push_str("\nLa tabla de un operador (en `ops`):\n\n");
+                out.push_str(&params_table("Tabla", std::slice::from_ref(&FM_OP_TABLE)));
+                out.push_str("\nLos algoritmos (el número es el de `algoritmo`; una flecha, «modula a»; lo que sale por la derecha, suena):\n\n```text\n");
+                for (i, a) in engine::synth::fm::ALGORITHMS.iter().enumerate() {
+                    out.push_str(&format!(
+                        "{}. {} ({} operadores; realimentación en el {})\n",
+                        i + 1,
+                        a.name,
+                        a.ops,
+                        a.feedback + 1
+                    ));
+                    for line in a.drawing.lines() {
+                        out.push_str(&format!("   {line}\n"));
+                    }
+                }
+                out.push_str("```\n");
+            }
             (Receiver::Global, "arp") => {
                 out.push_str(&params_table("Tabla", std::slice::from_ref(&ARP_TABLE)));
                 out.push_str("\n| Modo | Qué hace |\n| --- | --- |\n");

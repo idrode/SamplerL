@@ -383,13 +383,15 @@ fn eight_voices_with_unison_stay_within_one_after_the_limiter() {
 }
 
 /// Cada preset: su patch es válido y sus parámetros caben en los del
-/// núcleo; el acid es mono con el ladder, el sub mono con el paso bajo.
+/// núcleo; el acid es mono con el ladder, el sub mono con el paso bajo, y
+/// el FM, polifónico.
 #[test]
 fn the_presets_are_valid() {
     for preset in synth::preset::PRESETS {
         let patch = preset.patch(preset.root as f32);
         patch.validate().unwrap();
-        assert!(patch.mono, "{}", preset.name);
+        // Todos mono menos el FM, polifónico por defecto (8 voces).
+        assert_eq!(patch.mono, preset.name != "fm", "{}", preset.name);
         assert_eq!(patch.wave, preset.waves[0]);
         for p in preset.params {
             assert_eq!(p.get(&patch), p.default, "{}.{}", preset.name, p.name);

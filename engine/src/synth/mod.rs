@@ -1521,6 +1521,7 @@ impl Voice {
         self.gate = ev.gate;
         self.killed = None;
         self.sub_note = ev.sub;
+        self.kick_note = ev.kick;
         // La expresión es de la nota: la nueva empieza sin ella (la de una
         // nota en vivo llega justo después, `Synth::set_expr`).
         self.expr = [0.0; AXES];
