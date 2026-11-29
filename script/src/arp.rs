@@ -134,7 +134,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Options {
-            mode: Mode::Order,
+            mode: Mode::Up,
             oct: 1,
             oct_mode: OctMode::Cycle,
             unique: false,

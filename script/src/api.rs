@@ -159,6 +159,8 @@ pub struct Numeric {
 /// Parámetros que solo admiten enteros (además de los que dicen «entero»
 /// en `valid`): divisores, bits, voces, bandas...
 const INTEGER_PARAMS: &[&str] = &[
+    "oct",
+    "inicio",
     "bits",
     "downsample",
     "hpf",
@@ -239,6 +241,8 @@ const AT_LOAD: &str = "se aplica al cargar, en el hilo de control (el sample o e
 const STRUCTURE: &str =
     "cambia cuántas cosas suenan, no cómo suenan: entra con el patrón al compás";
 const SEED: &str = "es la semilla del azar: entre dos semillas no hay nada continuo";
+const ARP_LOAD: &str =
+    "es una opción del arpegio: se calcula una vez al cargar el script, no suena en el tiempo";
 const KICK_PHASE: &str = "es dónde empieza la onda de cada golpe y se fija con el bombo al cargar; para un golpe distinto, otro `kick{...}` en otra sección";
 const KICK_CHOKE: &str =
     "es el fundido del golpe que se corta y se fija con el bombo al cargar: no suena en el tiempo";
@@ -1065,6 +1069,40 @@ pub const FUNCTIONS: &[Function] = &[
         ],
         template: "send(\"${reverb}\", ${0.3})",
         example: None,
+    },
+    Function {
+        name: "arp",
+        receiver: Receiver::Global,
+        signature: "arp(notas [, opciones])",
+        returns: None,
+        summary: "Arpegiador: convierte unas notas en un patrón de `melody`, al cargar y siempre igual.",
+        doc: "Devuelve un arpegio que `pista:melody()` toca como si lo hubieras escrito \
+              (también en `every`): vale en cualquier pista con notas (`sh101`, `sub`, \
+              `subharm`, `acid`, un instrumento de samples o una pista de cortes, donde \
+              C4 es el corte 1). `tostring()` da el texto que suena (`\"c3 d#3 g3 c3 ...\"`). \
+              Las notas llevan octava (`\"c3 eb3 g3\"`, `\"c3+eb3+g3\"`, o una tabla de \
+              nombres o números MIDI) y se tocan en el orden de `modo`, por `oct` \
+              octavas, una cada `div` (sobre la rejilla de semicorcheas), con su `gate` \
+              (o ligadas con `\"legato\"`), `swing` en las pares, `acento`, \
+              `silencios`, un sufijo por nota (`por_paso`) y `largo` pasos (por \
+              defecto, los de la pista). Se calcula al cargar, sin azar (salvo `modo = \
+              \"azar\"` con su `semilla`): la misma entrada da siempre lo mismo.",
+        params: &[
+            Param {
+                name: "notas",
+                description: "notas con octava: `\"c3 eb3 g3\"` (o con `+`), o una tabla de nombres o números MIDI (1 a 32 notas)",
+            },
+            Param {
+                name: "opciones",
+                description: "tabla con el modo y el ritmo (ver abajo)",
+            },
+        ],
+        template: "arp(\"${c3 eb3 g3}\", { modo = \"${sube}\", oct = ${2}, div = \"${1/16}\" })",
+        example: Some(
+            "bpm(124)\n\
+             track(\"bajo\", sh101{ cutoff = 900, glide = 40, glide_mode = \"auto\" })\n  \
+             :melody(tostring(arp(\"c3 eb3 g3\", { modo = \"sube\", oct = 2, div = \"1/16\" })))\n",
+        ),
     },
     Function {
         name: "euclid",
@@ -5126,6 +5164,187 @@ pub fn synth(name: &str) -> Option<&'static Effect> {
         .find(|s| s.name == name || s.aliases.contains(&name))
 }
 
+/// Opciones de `arp(notas, { ... })` (sus valores los valida
+/// `script::arp`; un test comprueba que los modos son los suyos).
+pub const ARP_PARAMS: &[FxParam] = &[
+    FxParam {
+        name: "modo",
+        description: "en qué orden suenan (ver la tabla de modos)",
+        default: Some("\"sube\""),
+        valid: "`\"sube\"`, `\"baja\"`, `\"sube_baja\"`, `\"sube_baja_sin\"`, `\"baja_sube\"`, `\"baja_sube_sin\"`, `\"orden\"`, `\"converge\"`, `\"diverge\"` o `\"azar\"`",
+        values: &[
+            "sube",
+            "baja",
+            "sube_baja",
+            "sube_baja_sin",
+            "baja_sube",
+            "baja_sube_sin",
+            "orden",
+            "converge",
+            "diverge",
+            "azar",
+        ],
+        template: "modo = \"${sube}\"",
+        automate: Auto::No(ARP_LOAD),
+    },
+    FxParam {
+        name: "oct",
+        description: "octavas que recorre (las notas, y luego una, dos o tres octavas más arriba)",
+        default: Some("1"),
+        valid: "1–4",
+        values: &[],
+        template: "oct = ${2}",
+        automate: Auto::No(ARP_LOAD),
+    },
+    FxParam {
+        name: "oct_modo",
+        description: "cómo se reparten las octavas: el ciclo entero en cada octava (`ciclo`: c3 e3 g3 c4 e4 g4) o cada nota en todas antes de la siguiente (`nota`: c3 c4 e3 e4 g3 g4)",
+        default: Some("\"ciclo\""),
+        valid: "`\"ciclo\"` o `\"nota\"`",
+        values: &["ciclo", "nota"],
+        template: "oct_modo = \"${nota}\"",
+        automate: Auto::No(ARP_LOAD),
+    },
+    FxParam {
+        name: "div",
+        description: "lo que dura cada nota: una figura que caiga en la rejilla de semicorcheas (`\"1/16\"`, `\"1/8\"`, `\"3/16\"`, `\"1/4\"`; sin tresillos), compases (`\"1 compás\"`) o pasos (un número)",
+        default: Some("\"1/16\""),
+        valid: "figura, compases o 1–64",
+        values: &[],
+        template: "div = \"${1/8}\"",
+        automate: Auto::No(ARP_LOAD),
+    },
+    FxParam {
+        name: "gate",
+        description: "la parte de sus pasos que suena cada nota, redondeada a pasos enteros (como poco uno); `\"legato\"`: hasta la siguiente y ligada con `/` (el glide de un sh101 en `auto`)",
+        default: Some("1"),
+        valid: "`\"legato\"` o 0.05–1",
+        values: &[],
+        template: "gate = ${0.5}",
+        automate: Auto::No(ARP_LOAD),
+    },
+    FxParam {
+        name: "swing",
+        description: "swing de las notas pares (la 2.ª, la 4.ª...), en porcentaje como `pista:swing`: 50 recto, 66 casi tresillo",
+        default: Some("50"),
+        valid: "50–75",
+        values: &[],
+        template: "swing = ${58}",
+        automate: Auto::No(ARP_LOAD),
+    },
+    FxParam {
+        name: "acento",
+        description: "qué notas llevan acento (`!`), por su posición, y se repite: `\"x . . x\"`",
+        default: Some("ninguno"),
+        valid: "posiciones `x` o `.`",
+        values: &[],
+        template: "acento = \"${x . . x}\"",
+        automate: Auto::No(ARP_LOAD),
+    },
+    FxParam {
+        name: "acento_vol",
+        description: "con él, el acento es de volumen: las notas sin acento suenan a este volumen (`@`), también en cortes e instrumentos de samples",
+        default: Some("ninguno"),
+        valid: "0–1",
+        values: &[],
+        template: "acento_vol = ${0.6}",
+        automate: Auto::No(ARP_LOAD),
+    },
+    FxParam {
+        name: "silencios",
+        description: "qué notas suenan (`x`) y cuáles son un silencio (`.`), por su posición, y se repite; el silencio gasta su nota",
+        default: Some("ninguno"),
+        valid: "posiciones `x` o `.`",
+        values: &[],
+        template: "silencios = \"${x x . x}\"",
+        automate: Auto::No(ARP_LOAD),
+    },
+    FxParam {
+        name: "por_paso",
+        description: "un sufijo de paso para cada nota, por su posición, y se repite: `{ \"\", \"@0.5\" }` (los de `melody`: `@`, `r2`, `{sub=0.8}`...)",
+        default: Some("ninguno"),
+        valid: "texto o tabla de textos",
+        values: &[],
+        template: "por_paso = { \"${}\", \"${@0.5}\" }",
+        automate: Auto::No(ARP_LOAD),
+    },
+    FxParam {
+        name: "largo",
+        description: "pasos del patrón que devuelve (o `\"2 compases\"`): se repite o se corta ahí; por defecto, los de la pista",
+        default: Some("los de la pista"),
+        valid: "1–64",
+        values: &[],
+        template: "largo = ${32}",
+        automate: Auto::No(ARP_LOAD),
+    },
+    FxParam {
+        name: "inicio",
+        description: "notas del arpegio que se saltan al empezar (desfase)",
+        default: Some("0"),
+        valid: "0–255",
+        values: &[],
+        template: "inicio = ${1}",
+        automate: Auto::No(ARP_LOAD),
+    },
+    FxParam {
+        name: "unicas",
+        description: "quita las notas repetidas de la entrada (se queda la primera)",
+        default: Some("false"),
+        valid: "`true` o `false`",
+        values: &[],
+        template: "unicas = ${true}",
+        automate: Auto::No(ARP_LOAD),
+    },
+    FxParam {
+        name: "semilla",
+        description: "semilla de `modo = \"azar\"` (obligatoria con él): la misma, el mismo arpegio",
+        default: Some("ninguna"),
+        valid: "entero de 0 en adelante",
+        values: &[],
+        template: "semilla = ${7}",
+        automate: Auto::No(SEED),
+    },
+];
+
+/// Los modos de `arp`, con lo que hacen con `c3 eb3 g3` (para la guía).
+pub const ARP_MODES: &[(&str, &str)] = &[
+    ("sube", "de grave a agudo: c e g"),
+    ("baja", "de agudo a grave: g e c"),
+    (
+        "sube_baja",
+        "sube y baja repitiendo los extremos: c e g g e c",
+    ),
+    ("sube_baja_sin", "sube y baja sin repetirlos: c e g e"),
+    (
+        "baja_sube",
+        "baja y sube repitiendo los extremos: g e c c e g",
+    ),
+    ("baja_sube_sin", "baja y sube sin repetirlos: g e c e"),
+    ("orden", "en el orden escrito (sin ordenar)"),
+    (
+        "converge",
+        "de los extremos al centro: c g e (con cuatro notas, c b e g)",
+    ),
+    (
+        "diverge",
+        "del centro a los extremos (`converge` al revés): e g c",
+    ),
+    (
+        "azar",
+        "cada ciclo, las mismas notas en otro orden; solo con `semilla`",
+    ),
+];
+
+/// La tabla de `arp()`, como un efecto (para el autocompletado, la ayuda y
+/// el linter de sus claves).
+pub static ARP_TABLE: Effect = Effect {
+    name: "arp",
+    aliases: &[],
+    summary: "Cómo se arpegian las notas.",
+    params: ARP_PARAMS,
+    template: "{ modo = \"${sube}\", oct = ${2}, div = \"${1/16}\" }",
+};
+
 /// La tabla de `sample:instrument()`, como un efecto (para el
 /// autocompletado y la ayuda de sus claves).
 pub static INSTRUMENT_TABLE: Effect = Effect {
@@ -6266,6 +6485,7 @@ pub fn call_table(name: &str, arg: usize, strings: &[Option<&str>]) -> Option<&'
         ("sample", 1) => Some(&SAMPLE_TABLE),
         ("slice" | "slice_grid", 1) => Some(&CUT_TABLE),
         ("instrument", 0) => Some(&INSTRUMENT_TABLE),
+        ("arp", 1) => Some(&ARP_TABLE),
         ("synth", 1) => synth(string(0)?),
         ("subharm", 0) => synth("subharm"),
         ("sh101", 0) => synth("sh101"),
@@ -6523,6 +6743,13 @@ pub fn guide_markdown() -> String {
                 out.push_str(&params_table("Dispositivo", MOD_DEVICES));
             }
             (Receiver::Global, "synth") => out.push_str(&params_table("Tipo", SYNTHS)),
+            (Receiver::Global, "arp") => {
+                out.push_str(&params_table("Tabla", std::slice::from_ref(&ARP_TABLE)));
+                out.push_str("\n| Modo | Qué hace |\n| --- | --- |\n");
+                for (name, what) in ARP_MODES {
+                    out.push_str(&format!("| `\"{name}\"` | {what} |\n"));
+                }
+            }
             (Receiver::Global, "subharm") => {
                 out.push_str(&params_table("Tabla", std::slice::from_ref(&LAYER_TABLE)))
             }

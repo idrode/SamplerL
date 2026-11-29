@@ -1399,6 +1399,20 @@ mod tests {
     }
 
     #[test]
+    fn arp_offers_its_options_and_modes() {
+        let c = at(&format!("{SONG}local a = arp(\"c3 eb3 g3\", {{ oct_|")).unwrap();
+        assert_eq!(labels(&c), ["oct_modo"]);
+        let c = at(&format!("{SONG}local a = arp(\"c3\", {{ modo = \"sube_|")).unwrap();
+        assert_eq!(labels(&c), ["sube_baja", "sube_baja_sin"]);
+        let h = help(&format!("{SONG}local a = arp(\"c3\", {{ swing = 5|8 }})")).unwrap();
+        assert!(
+            h.description.starts_with("swing: swing de las notas pares"),
+            "{}",
+            h.description
+        );
+    }
+
+    #[test]
     fn kick_offers_its_parameters() {
         let c = at(&format!("{SONG}local b = kick{{ sweep_|")).unwrap();
         assert_eq!(labels(&c), ["sweep_t", "sweep_curve"]);

@@ -2581,6 +2581,13 @@ impl ScriptHost {
         )?;
 
         globals.set(
+            "arp",
+            lua.create_function(|lua, (input, options): (Value, Option<Table>)| {
+                arp_call(lua, input, options.as_ref())
+            })?,
+        )?;
+
+        globals.set(
             "rotate",
             lua.create_function(|lua, (text, n): (String, i64)| {
                 patterns::rotate(&text, n).map_err(|e| fail(lua, e))
@@ -7451,6 +7458,194 @@ pub(crate) fn curve_of(ud: &mlua::AnyUserData) -> Option<engine::Curve> {
 }
 
 impl UserData for CurveHandle {}
+
+/// Lo que devuelve `arp(...)`: sus notas y opciones (se expande al usarlo,
+/// con los pasos de la pista si no lleva `largo`).
+#[derive(Debug, Clone)]
+pub struct ArpHandle {
+    pub notes: Vec<i32>,
+    pub options: arp::Options,
+}
+
+impl ArpHandle {
+    /// El arpegio sobre `length` pasos (o los de su `largo`).
+    pub fn expand(&self, length: usize) -> Result<arp::Expanded, String> {
+        arp::expand(&self.notes, &self.options, length)
+    }
+}
+
+impl UserData for ArpHandle {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method(mlua::MetaMethod::ToString, |lua, this, ()| {
+            this.expand(STEPS)
+                .map(|e| e.text())
+                .map_err(|e| fail(lua, format!("arp: {e}")))
+        });
+    }
+}
+
+/// `arp(notas, opciones)`: lee la entrada y las opciones (claves del
+/// registro, [`api::ARP_PARAMS`]) y comprueba que se expande, así un error
+/// sale con la línea de `arp`.
+fn arp_call(lua: &Lua, input: Value, options: Option<&Table>) -> mlua::Result<ArpHandle> {
+    let err = |e: String| fail(lua, format!("arp: {e}"));
+    let notes: Vec<i32> = match &input {
+        Value::String(text) => arp::notes_of(&text.to_str()?).map_err(err)?,
+        Value::Table(table) => {
+            let mut notes = Vec::new();
+            for item in table.sequence_values::<Value>() {
+                match item? {
+                    Value::String(t) => notes.extend(arp::notes_of(&t.to_str()?).map_err(err)?),
+                    Value::Integer(n) if (0..=127).contains(&n) => notes.push(n as i32),
+                    Value::Number(n) if n.fract() == 0.0 && (0.0..=127.0).contains(&n) => {
+                        notes.push(n as i32)
+                    }
+                    other => {
+                        return Err(err(format!(
+                            "en la tabla van nombres de nota (\"c3\") o números MIDI (0 a 127), no {}",
+                            value_text(&other)
+                        )));
+                    }
+                }
+            }
+            notes
+        }
+        other => {
+            return Err(err(format!(
+                "las notas van en un texto (\"c3 eb3 g3\") o una tabla, no {}",
+                other.type_name()
+            )));
+        }
+    };
+    arp::check_input(&notes).map_err(err)?;
+    let mut o = arp::Options::default();
+    if let Some(table) = options {
+        for pair in table.pairs::<Value, Value>() {
+            let (key, value) = pair?;
+            let Value::String(key) = &key else {
+                return Err(err(format!("clave no válida ({})", key.type_name())));
+            };
+            let key = key.to_str()?.to_string();
+            let Some(param) = api::ARP_PARAMS.iter().find(|p| p.name == key) else {
+                return Err(err(format!(
+                    "clave desconocida \"{key}\" (hay: {})",
+                    names(api::ARP_PARAMS.iter().map(|p| p.name))
+                )));
+            };
+            if is_curve(&value) {
+                no_curve(lua, "arp", param)?;
+            }
+            let text = || match &value {
+                Value::String(t) => t.to_str().map(|t| t.to_string()).ok(),
+                _ => None,
+            };
+            let number = || match &value {
+                Value::Integer(n) => Some(*n as f64),
+                Value::Number(n) => Some(*n),
+                _ => None,
+            };
+            let integer = |lo: i64, hi: i64| match number() {
+                Some(n) if n.fract() == 0.0 && (lo as f64..=hi as f64).contains(&n) => Ok(n as i64),
+                _ => Err(err(format!(
+                    "{key} = {} es un entero de {lo} a {hi}",
+                    value_text(&value)
+                ))),
+            };
+            let wrong = |what: &str| err(format!("{key} = {} {what}", value_text(&value)));
+            match key.as_str() {
+                "modo" => {
+                    o.mode = text()
+                        .and_then(|t| arp::Mode::from_name(&t))
+                        .ok_or_else(|| {
+                            wrong(&format!("no es un modo (hay: {})", param.values.join(", ")))
+                        })?;
+                }
+                "oct" => o.oct = integer(1, arp::MAX_OCTAVES as i64)? as u8,
+                "oct_modo" => {
+                    o.oct_mode = text()
+                        .and_then(|t| arp::OctMode::from_name(&t))
+                        .ok_or_else(|| wrong("es \"ciclo\" o \"nota\""))?;
+                }
+                "div" => {
+                    o.div = match (text(), number()) {
+                        (Some(t), _) => arp::div_steps(&t).map_err(err)?,
+                        (None, Some(_)) => integer(1, engine::MAX_STEPS as i64)? as usize,
+                        _ => return Err(wrong("es una figura (\"1/16\") o un número de pasos")),
+                    };
+                }
+                "gate" => {
+                    o.gate = match (text().as_deref(), number()) {
+                        (Some("legato"), _) => arp::Gate::Legato,
+                        (None, Some(g)) => arp::Gate::Fraction(g as f32),
+                        _ => return Err(wrong("es un número (de 0,05 a 1) o \"legato\"")),
+                    };
+                }
+                "swing" => {
+                    o.swing = number().ok_or_else(|| wrong("es un número (de 50 a 75)"))? as f32;
+                }
+                "acento" => {
+                    let t = text().ok_or_else(|| wrong("es un texto (\"x . . x\")"))?;
+                    o.accent = Some(arp::marks(&t, "acento").map_err(err)?);
+                }
+                "acento_vol" => {
+                    o.accent_vol =
+                        Some(number().ok_or_else(|| wrong("es un número (de 0 a 1)"))? as f32);
+                }
+                "silencios" => {
+                    let t = text().ok_or_else(|| wrong("es un texto (\"x x . x\")"))?;
+                    o.rests = Some(arp::marks(&t, "silencios").map_err(err)?);
+                }
+                "por_paso" => {
+                    o.per_step = match &value {
+                        Value::String(t) => vec![t.to_str()?.to_string()],
+                        Value::Table(t) => t
+                            .sequence_values::<String>()
+                            .collect::<mlua::Result<Vec<_>>>()
+                            .map_err(|_| wrong("es una tabla de textos ({ \"\", \"@0.5\" })"))?,
+                        _ => return Err(wrong("es un texto o una tabla de textos")),
+                    };
+                    if o.per_step.is_empty() || o.per_step.len() > engine::MAX_STEPS {
+                        return Err(wrong(&format!(
+                            "lleva de 1 a {} sufijos",
+                            engine::MAX_STEPS
+                        )));
+                    }
+                }
+                "largo" => {
+                    let steps = match (text(), number()) {
+                        (Some(t), _) => parse_duration(&t)
+                            .filter(|s| s.fract() == 0.0)
+                            .ok_or_else(|| {
+                                wrong("es \"N compases\", \"N pasos\" o un número de pasos")
+                            })?,
+                        (None, Some(_)) => integer(1, engine::MAX_STEPS as i64)? as f64,
+                        _ => return Err(wrong("es un número de pasos o \"N compases\"")),
+                    };
+                    if !(1.0..=engine::MAX_STEPS as f64).contains(&steps) {
+                        return Err(err(format!(
+                            "largo = {}: el patrón va de 1 a {} pasos (4 compases)",
+                            value_text(&value),
+                            engine::MAX_STEPS
+                        )));
+                    }
+                    o.length = Some(steps as usize);
+                }
+                "inicio" => o.start = integer(0, 255)? as usize,
+                "unicas" => {
+                    o.unique = match value {
+                        Value::Boolean(b) => b,
+                        _ => return Err(wrong("es true o false")),
+                    };
+                }
+                "semilla" => o.seed = Some(integer(0, i64::MAX)? as u64),
+                _ => unreachable!("cada clave del registro se lee"),
+            }
+        }
+    }
+    let handle = ArpHandle { notes, options: o };
+    handle.expand(STEPS).map_err(err)?;
+    Ok(handle)
+}
 
 /// Duración escrita como `"4 compases"`, `"1 compás"`, `"8 pasos"` o `"1
 /// paso"`, en pasos.

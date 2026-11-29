@@ -3512,6 +3512,49 @@ Manda la suma del grupo (tras su volumen y su pan) al delay o a la reverb. Apart
 - `bus`: `"delay"` o `"reverb"`
 - `nivel`: cuánto se manda (0 a 1)
 
+### `arp(notas [, opciones])`
+
+Arpegiador: convierte unas notas en un patrón de `melody`, al cargar y siempre igual. Devuelve un arpegio que `pista:melody()` toca como si lo hubieras escrito (también en `every`): vale en cualquier pista con notas (`sh101`, `sub`, `subharm`, `acid`, un instrumento de samples o una pista de cortes, donde C4 es el corte 1). `tostring()` da el texto que suena (`"c3 d#3 g3 c3 ..."`). Las notas llevan octava (`"c3 eb3 g3"`, `"c3+eb3+g3"`, o una tabla de nombres o números MIDI) y se tocan en el orden de `modo`, por `oct` octavas, una cada `div` (sobre la rejilla de semicorcheas), con su `gate` (o ligadas con `"legato"`), `swing` en las pares, `acento`, `silencios`, un sufijo por nota (`por_paso`) y `largo` pasos (por defecto, los de la pista). Se calcula al cargar, sin azar (salvo `modo = "azar"` con su `semilla`): la misma entrada da siempre lo mismo.
+
+- `notas`: notas con octava: `"c3 eb3 g3"` (o con `+`), o una tabla de nombres o números MIDI (1 a 32 notas)
+- `opciones`: tabla con el modo y el ritmo (ver abajo)
+
+| Tabla | Parámetro | Qué es | Por defecto | Valores |
+| --- | --- | --- | --- | --- |
+| `"arp"` | `modo` | en qué orden suenan (ver la tabla de modos) | `"sube"` | `"sube"`, `"baja"`, `"sube_baja"`, `"sube_baja_sin"`, `"baja_sube"`, `"baja_sube_sin"`, `"orden"`, `"converge"`, `"diverge"` o `"azar"` |
+|  | `oct` | octavas que recorre (las notas, y luego una, dos o tres octavas más arriba) | `1` | 1–4 |
+|  | `oct_modo` | cómo se reparten las octavas: el ciclo entero en cada octava (`ciclo`: c3 e3 g3 c4 e4 g4) o cada nota en todas antes de la siguiente (`nota`: c3 c4 e3 e4 g3 g4) | `"ciclo"` | `"ciclo"` o `"nota"` |
+|  | `div` | lo que dura cada nota: una figura que caiga en la rejilla de semicorcheas (`"1/16"`, `"1/8"`, `"3/16"`, `"1/4"`; sin tresillos), compases (`"1 compás"`) o pasos (un número) | `"1/16"` | figura, compases o 1–64 |
+|  | `gate` | la parte de sus pasos que suena cada nota, redondeada a pasos enteros (como poco uno); `"legato"`: hasta la siguiente y ligada con `/` (el glide de un sh101 en `auto`) | `1` | `"legato"` o 0.05–1 |
+|  | `swing` | swing de las notas pares (la 2.ª, la 4.ª...), en porcentaje como `pista:swing`: 50 recto, 66 casi tresillo | `50` | 50–75 |
+|  | `acento` | qué notas llevan acento (`!`), por su posición, y se repite: `"x . . x"` | `ninguno` | posiciones `x` o `.` |
+|  | `acento_vol` | con él, el acento es de volumen: las notas sin acento suenan a este volumen (`@`), también en cortes e instrumentos de samples | `ninguno` | 0–1 |
+|  | `silencios` | qué notas suenan (`x`) y cuáles son un silencio (`.`), por su posición, y se repite; el silencio gasta su nota | `ninguno` | posiciones `x` o `.` |
+|  | `por_paso` | un sufijo de paso para cada nota, por su posición, y se repite: `{ "", "@0.5" }` (los de `melody`: `@`, `r2`, `{sub=0.8}`...) | `ninguno` | texto o tabla de textos |
+|  | `largo` | pasos del patrón que devuelve (o `"2 compases"`): se repite o se corta ahí; por defecto, los de la pista | `los de la pista` | 1–64 |
+|  | `inicio` | notas del arpegio que se saltan al empezar (desfase) | `0` | 0–255 |
+|  | `unicas` | quita las notas repetidas de la entrada (se queda la primera) | `false` | `true` o `false` |
+|  | `semilla` | semilla de `modo = "azar"` (obligatoria con él): la misma, el mismo arpegio | `ninguna` | entero de 0 en adelante |
+
+
+| Modo | Qué hace |
+| --- | --- |
+| `"sube"` | de grave a agudo: c e g |
+| `"baja"` | de agudo a grave: g e c |
+| `"sube_baja"` | sube y baja repitiendo los extremos: c e g g e c |
+| `"sube_baja_sin"` | sube y baja sin repetirlos: c e g e |
+| `"baja_sube"` | baja y sube repitiendo los extremos: g e c c e g |
+| `"baja_sube_sin"` | baja y sube sin repetirlos: g e c e |
+| `"orden"` | en el orden escrito (sin ordenar) |
+| `"converge"` | de los extremos al centro: c g e (con cuatro notas, c b e g) |
+| `"diverge"` | del centro a los extremos (`converge` al revés): e g c |
+| `"azar"` | cada ciclo, las mismas notas en otro orden; solo con `semilla` |
+```lua
+bpm(124)
+track("bajo", sh101{ cutoff = 900, glide = 40, glide_mode = "auto" })
+  :melody(tostring(arp("c3 eb3 g3", { modo = "sube", oct = 2, div = "1/16" })))
+```
+
 ### `euclid(k, n [, golpe [, pasos]])`
 
 Patrón euclídeo: k golpes repartidos por igual en n pasos, repetido hasta llenar el patrón. Devuelve texto en mini-notación para `steps`. Empieza por un golpe (el paso `i` suena si `i·k mod n < k`); para desplazarlo, `rotate`. El ritmo se repite hasta llenar `pasos` (16 por defecto; para una pista con `:length(n)`, pasa su longitud) y se corta ahí si `n` no lo divide. El golpe puede ser cualquier paso que suene, con sufijos o una etiqueta.
