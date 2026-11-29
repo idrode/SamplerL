@@ -643,3 +643,47 @@ fn every_sound_is_what_it_says() {
     );
     assert!(kick::sound("techno").is_some() && kick::sound("trap").is_none());
 }
+
+/// Coste de CPU (ignorado; con `--release --nocapture`): una pista con un
+/// bombo a negras a 128 BPM, otra con semicorcheas (cada golpe corta al
+/// anterior) y lo que cuesta un golpe entero, con `quality` 1 y 2.
+#[test]
+#[ignore]
+fn cpu_cost_of_the_kick() {
+    use std::time::Instant;
+    let seconds = 20;
+    let frames = RATE as usize * seconds;
+    for quality in [1.0, 2.0] {
+        let mut p = kick();
+        set(&mut p, "quality", quality);
+        set(&mut p, "click", 0.5);
+        set(&mut p, "drive", 0.5);
+        set(&mut p, "body", 0.3);
+        set(&mut p, "cutoff", 8000.0);
+        let beat = (60.0 / 128.0 * RATE as f64) as usize;
+        for (what, every) in [("negras", beat), ("semicorcheas", beat / 4)] {
+            let notes: Vec<_> = (0..frames / every)
+                .map(|i| (i * every, hit(31.0)))
+                .collect();
+            let started = Instant::now();
+            let out = synth::render(&p, &NO_CURVES, &notes, frames, RATE);
+            let took = started.elapsed().as_secs_f64();
+            assert!(out.iter().all(|v| v.is_finite()));
+            println!(
+                "bombo, quality {quality}, {what}: {:.2} % de un núcleo",
+                100.0 * took / seconds as f64
+            );
+        }
+        // Un golpe entero (decay de 320 ms: hasta -80 dB, unos 0,37 s).
+        let hits = 200;
+        let len = ms(400.0);
+        let notes: Vec<_> = (0..hits).map(|i| (i * len, hit(31.0))).collect();
+        let started = Instant::now();
+        let _ = synth::render(&p, &NO_CURVES, &notes, hits * len, RATE);
+        let per_hit = started.elapsed().as_secs_f64() / hits as f64;
+        println!(
+            "bombo, quality {quality}: {:.0} µs por golpe de 0,4 s",
+            1e6 * per_hit
+        );
+    }
+}

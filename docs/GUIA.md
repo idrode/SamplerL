@@ -111,6 +111,9 @@ la sección 4 (con sus parámetros, rangos y un ejemplo cada una).
 - `sh101{...}`, un monosynth de bajo y lead como el SH-101: sierra y pulso,
   sub, ruido, un ladder que autooscila, una sola envolvente, LFO,
   portamento y legato con prioridad a la última nota.
+- `kick{...}`, un bombo sintetizado: un seno con barrido de pitch, click,
+  saturación sin aliasing audible y paso bajo; mono, cada golpe igual que
+  el anterior y sin clics al cortarlo, con cuatro sonidos de partida.
 - Texturas con granos y congelar un instante (`pista:grains`,
   `pista:freeze`).
 - Ver dónde se pisan las pistas en frecuencia y que el EQ sugerido se
@@ -2482,7 +2485,7 @@ el gesto y la alternativa: así se nota si la terminal se lo está quedando.
 - **«suena ya»**: el número es, seguro, el valor de un parámetro que se
   mueve de forma continua en una sola pista: una clave de la tabla de
   `:fx(…)` (`cutoff`, `q`, `mix`, `level`...), `:gain`, `:pan`, el nivel
-  de `:send`, o una clave de la tabla de `synth`, `sh101` o `subharm` que
+  de `:send`, o una clave de la tabla de `synth`, `sh101`, `subharm` o `kick` que
   va a una sola pista. Mientras deslizas, el sonido lo sigue (unas 30
   veces por segundo, suavizado: sin escalones ni clics). Al acabar, el
   texto se carga y entra en el compás siguiente; justo entonces el valor
@@ -5759,6 +5762,174 @@ track("b", sh101{
 })
   :melody("c _ _ _  _ _ _ _  eb _ _ _  _ _ _ _")
 ```
+
+### Un bombo sintetizado (kick)
+
+`kick{...}` es un bombo sin sample. Un seno cuya frecuencia cae deprisa
+desde `sweep` (Hz) hasta la nota: eso es el golpe; lo que queda, el cuerpo
+grave. Encima, un click de ruido filtrado muy corto marca el ataque. Es
+monofónico y barato: un golpe nuevo corta el que suena con un fundido de
+`choke` ms (sin clic), y cada golpe empieza desde cero en la misma fase,
+así que todos los golpes iguales suenan exactamente igual. Suena entero
+aunque el paso sea corto (no hace falta `_`).
+
+```lua
+-- 29-bombo.lua
+bpm(128)
+local amen = sample("amen.wav"):slice(8)
+track("drums", amen)
+  :steps(". . 2 .  3 . . .  . 6 2 .  7 . . .")
+  :gain(0.5)
+
+-- Un bombo a negras: el barrido de 250 Hz a la nota (C1) en 40 ms da el
+-- golpe, el click lo marca sobre el break y algo de drive le da cuerpo.
+-- El cuarto golpe lleva accent; el penúltimo, más corto y más agudo.
+local bd = kick{ root = "C1", sweep = 250, sweep_t = 40, decay = 320, click = 0.3, drive = 0.4 }
+track("bombo", bd)
+  :steps("x . . .  x . . .  x . . x!  x . x{decay=120,sweep=400} .")
+  :gain(0.6)
+```
+
+**Qué hace cada parámetro** (la tabla de [`kick`](#kick-opciones-) tiene
+todos los rangos):
+
+- **La nota** (`root`, o la del paso: `x^5`, `melody`): la frecuencia final,
+  el cuerpo. G1 (49 Hz) por defecto; de C1 a A1 (33 a 55 Hz) para techno y
+  breaks, más abajo para un sub kick.
+- **El barrido**: `sweep` es dónde empieza (de 150 a 400 Hz da pegada; más
+  arriba, un «piuu» de los ochenta; igual a la nota, sin barrido),
+  `sweep_t` lo que tarda en llegar a la nota (de 20 a 60 ms; menos, un golpe
+  seco; más, se oye bajar) y `sweep_curve` su forma (0, recta; 1, cae casi
+  todo al principio: más pegada).
+- **El volumen**: sube en 0,3 ms, se sostiene `tail` ms (0 por defecto; de
+  50 a 200 para un sub kick largo) y cae 60 dB en `decay` ms (de 150 a 400
+  para techno; 1000 o más para un 808). En vivo, soltar la tecla acaba la
+  cola.
+- **El click**: `click` su nivel (0,2-0,4 en techno; 0,6-1 para que corte
+  sobre un break), `click_t` lo que dura (de 1 a 8 ms) y `click_tone` dónde
+  suena (2-3 kHz, un «toc»; 5-8 kHz, un «tic»).
+- **El tono**: `body` mezcla el seno con una triangular en fase (más
+  armónicos impares: se oye en altavoces pequeños); `drive` lo satura
+  (0,2-0,5 le da cuerpo; cerca de 1, distorsionado); `cutoff` es un paso
+  bajo detrás (abierto por defecto; 3-8 kHz suaviza el click y la
+  saturación).
+- **La salida**: `level` y `pan`. Detrás de la saturación hay siempre un
+  paso alto fijo a 20 Hz que quita la continua (le quita 0,7 dB a un bombo
+  de 49 Hz).
+- **Cada golpe**: `phase` es dónde empieza la onda (0, el cruce por cero:
+  sin clic; 90, el pico: un golpe más seco, con algo de clic), `choke` el
+  fundido del golpe que se corta (1,5 ms; más largo, se oye la cola del
+  anterior debajo).
+
+**Sonidos de partida.** `preset` da un punto de partida; lo que escribas
+además manda sobre él:
+
+| `preset` | Cómo suena | Raíz |
+|---|---|---|
+| `"techno"` | seco y corto (260 ms), con pegada y algo de `drive` | G1 |
+| `"sub"` | largo y grave (1,4 s con 120 ms de cola), casi un seno, sin click | D1 |
+| `"break"` | click fuerte (0,85, 4 ms) y cuerpo corto (200 ms), para que corte sobre un break | A1 |
+| `"dist"` | saturado (`drive` 0,9) y con cuerpo (`body` 0,4), con el paso bajo a 7 kHz | G1 |
+
+**Por paso**, como en los demás synths, `!` (accent: un 40 % más fuerte),
+`/` (el golpe se liga al anterior: la nota se desliza en `glide` ms sin
+volver a golpear) y la velocidad (`x@0.5`). Y entre llaves, lo que cambia
+ese golpe: `{decay=120}`, `{sweep=400}`, `{sweep_t=20}`, `{tail=50}`,
+`{click=1}` y `{cutoff=800}` o `{lp=800}` (su paso bajo). Los demás
+efectos por paso (`{crush=6}`, `{lp=800,q=4}`) no valen en un bombo: van
+en la pista (`:fx`). Con `{mod=nombre}`, su modulación por golpe (volumen,
+pan, pitch y el corte del paso bajo).
+
+**Un bombo y un bajo que cede.** El bajo en las contras, con un sidechain
+por patrón (ver [Un bajo que cede con cada bombo](#un-bajo-que-cede-con-cada-bombo-sidechain)):
+baja con cada golpe del secuenciador del bombo, sin retraso.
+
+```lua
+-- 30-bombo-y-bajo.lua
+bpm(126)
+track("bombo", kick{ preset = "techno" })
+  :steps("x . . .  x . . .  x . . .  x . . .")
+
+-- Un bajo en las contras que además cede con cada golpe del bombo: por
+-- patrón (exacto, sin retraso), -9 dB por debajo de 150 Hz, y vuelve en
+-- 160 ms, lo que dura el cuerpo del bombo.
+track("bajo", sh101{ saw = 0.8, cutoff = 500, res = 0.5, env_amt = 0.4, d = 180, s = 0 })
+  :melody(". . c .  . . c .  . . eb .  . . g1 .")
+  :sidechain("bombo", { depth = -9, attack = 3, release = 160, band = 150 })
+  :gain(0.9)
+```
+
+**Aliasing.** La saturación crea armónicos que, por encima de la mitad de
+la frecuencia del motor, se pliegan y suenan como zumbidos que no son de la
+nota. Con `quality = 2` (por defecto), el oscilador, el click y la
+saturación van al doble de la frecuencia y se filtran antes de bajar: con
+`drive = 1` en una nota aguda, lo plegado queda a unos -75 dB de la señal
+(con `quality = 1`, a unos -37: se puede oír con `drive` alto). `quality =
+1` es un 25 % más barato (0,57 % de un núcleo frente a 0,75 % con un golpe
+por negra) y sobra con `drive` por debajo de 0,3 o con un paso bajo cerrado.
+Con 2, el golpe sale unas 15 muestras (0,3 ms) más tarde.
+
+#### Paso a paso
+
+Un sonido de partida; cambia `"techno"` por `"sub"`, `"break"` o `"dist"`:
+
+```lua
+bpm(128)
+track("bd", kick{ preset = "techno" }):steps("x . . .  x . . .  x . . .  x . . .")
+```
+
+El barrido, cada vez más largo: de 10 a 150 ms y vuelta en cuatro compases
+(cada golpe toma el `sweep_t` del momento en que suena):
+
+```lua
+bpm(128)
+track("bd", kick{ sweep = 300, sweep_t = lfo("4 compases", 10, 150) })
+  :steps("x . . .  x . . .  x . . .  x . . .")
+```
+
+El decay, de seco a un 808, en cuatro compases (se mueve también dentro de
+cada golpe):
+
+```lua
+bpm(128)
+track("bd", kick{ sweep = 200, decay = ramp(80, 1500, "4 compases") })
+  :steps("x . . .  . . . .  x . . .  . . . .")
+```
+
+El click sobre un break: súbelo hasta que el bombo se oiga entre la caja y
+los platos sin subir el volumen:
+
+```lua
+bpm(170)
+local amen = sample("amen.wav"):slice(8)
+track("drums", amen):steps(". . 2 .  3 . 4 .  . 6 2 .  7 . 8 .")
+track("bd", kick{ preset = "break", click = 1, click_tone = 2500 })
+  :steps("x . . .  . . . .  . . x .  . . . .")
+```
+
+La saturación al máximo; alterna `quality = 1` y `2` y escucha si aparece
+un zumbido por encima de la nota:
+
+```lua
+bpm(128)
+track("bd", kick{ preset = "dist", drive = 1, quality = 1 })
+  :steps("x . . .  x . . .  x . . .  x . . .")
+```
+
+Redisparos rápidos (`r4`, `r2`): cada golpe corta al anterior con el
+fundido de `choke`, sin clics:
+
+```lua
+bpm(128)
+track("bd", kick{ preset = "techno" }):steps("x . . .  xr4 . . .  x . . .  x . xr2 .")
+```
+
+**Límites.** Es solo monofónico: un golpe a la vez (sin acordes). `phase`,
+`choke` y `quality` se fijan con el bombo al cargar (no admiten `ramp()`,
+`lfo()` ni lanes); `sweep_t`, `sweep_curve`, `tail` y `click_t` los toma
+cada golpe al nacer (con una curva, el valor del momento del golpe); los
+demás se mueven también dentro de un golpe. El paso alto contra la continua
+es fijo. Un `drive` alto con `quality = 1` pliega (ver arriba).
 
 ### Tocar con expresión por nota (MPE)
 

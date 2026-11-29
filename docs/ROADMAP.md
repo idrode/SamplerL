@@ -461,6 +461,22 @@ error con la línea y sigue sonando lo anterior; portable (Rust puro).
    recetas (bajo y lead) y un «Paso a paso» en la guía. Detalle y
    decisiones en «Después: el sh101» de [docs/ESTADO.md](ESTADO.md).
 
+7. ✅ **kick** (después, a petición): `kick{...}` (o `synth("kick",
+   {...})`), un bombo sintetizado mono y barato sobre una voz nueva del
+   núcleo: un seno (con algo de triangular, `body`) con la fase acumulada
+   desde la frecuencia de cada muestra, barrido de pitch exponencial de
+   `sweep` a la nota en `sweep_t` (`sweep_curve`), volumen con ataque,
+   cola (`tail`) y caída de 60 dB en `decay`, click de ruido filtrado
+   (`click`, `click_t`, `click_tone`), saturación con `quality = 2` al
+   doble contra el aliasing, paso alto fijo contra la continua, paso bajo
+   (`cutoff`), `level` y `pan`; cada golpe en la misma fase (`phase`) y
+   corta el anterior con un fundido (`choke`) en otra ranura; por paso,
+   `!`, `/`, la velocidad y lo que cambia ese golpe (`{decay=...}`,
+   `{lp=...}`...); cuatro sonidos de partida (`preset = "techno"`, `"sub"`,
+   `"break"`, `"dist"`). Dos recetas (sobre un break, y con un bajo que
+   cede por patrón) y un «Paso a paso» en la guía. Detalle y decisiones en
+   «Después: el kick» de [docs/ESTADO.md](ESTADO.md).
+
 Queda para después, sobre el mismo núcleo: pads (polifónico con unison,
 ataque y release largos) y wavetable.
 
