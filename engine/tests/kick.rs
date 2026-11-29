@@ -29,12 +29,14 @@ fn set(patch: &mut Patch, name: &str, value: f32) {
         .set(patch, value);
 }
 
-/// Un seno solo: sin barrido, sin click, sin saturación.
+/// Un seno solo: sin barrido, sin click, sin saturación, a la frecuencia
+/// del motor (sin el retardo del diezmado).
 fn plain() -> Patch {
     let mut p = kick();
     set(&mut p, "sweep", 49.0);
     set(&mut p, "click", 0.0);
     set(&mut p, "drive", 0.0);
+    set(&mut p, "quality", 1.0);
     p
 }
 
@@ -350,8 +352,9 @@ fn the_tail_holds_the_level_before_the_decay() {
     let y = render(&p, &[(0, hit(31.0))], ms(400.0));
     let start = window_peak(&y, 0);
     let held = window_peak(&y, ms(120.0));
+    // (El paso alto contra la continua quita 0,7 dB a 49 Hz por igual.)
     assert!(
-        db(held) - db(start) > -0.5,
+        db(held) - db(start) > -1.0,
         "sostenido: {}",
         db(held) - db(start)
     );
@@ -422,4 +425,182 @@ fn velocity_and_accent_scale_the_hit() {
     });
     assert!((soft / full - 0.5).abs() < 1e-3);
     assert!((accent / full - 1.4).abs() < 1e-3);
+}
+
+#[test]
+fn the_click_lasts_what_was_asked() {
+    for click_t in [1.0, 3.0, 8.0] {
+        let mut p = plain();
+        set(&mut p, "click_t", click_t);
+        let dry = render(&p, &[(0, hit(31.0))], ms(60.0));
+        set(&mut p, "click", 1.0);
+        let wet = render(&p, &[(0, hit(31.0))], ms(60.0));
+        let diff: Vec<f32> = wet.iter().zip(&dry).map(|(a, b)| a - b).collect();
+        let peak = diff.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(peak > 0.1, "click_t {click_t}: el click suena ({peak})");
+        // Pasado su tiempo (y 0,5 ms para que se vacíe el paso banda), nada.
+        let after = diff[ms(click_t + 0.5)..]
+            .iter()
+            .fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(after < 0.02 * peak, "click_t {click_t}: queda {after}");
+        // Y no se acaba antes: en su último cuarto aún suena algo.
+        let late = diff[ms(0.6 * click_t)..ms(0.8 * click_t)]
+            .iter()
+            .fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(late > 0.005 * peak, "click_t {click_t}: {late}");
+    }
+}
+
+#[test]
+fn there_is_no_dc_after_the_drive() {
+    for quality in [1.0, 2.0] {
+        let mut p = kick();
+        set(&mut p, "drive", 1.0);
+        set(&mut p, "phase", 90.0);
+        set(&mut p, "body", 0.5);
+        set(&mut p, "quality", quality);
+        let y = render(&p, &[(0, hit(31.0))], ms(3000.0));
+        let peak = y.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let mean = y.iter().map(|&v| v as f64).sum::<f64>() / y.len() as f64;
+        assert!(
+            mean.abs() < 1e-4 * peak as f64,
+            "quality {quality}: media {mean:e} (pico {peak})"
+        );
+    }
+}
+
+/// Energía en dB de `y` (con ventana de Blackman-Harris, lóbulos a
+/// -92 dB) por encima de `above` Hz y fuera de los armónicos de `f0` (±5
+/// bins).
+fn energy(y: &[f32], above: f64, f0: Option<f64>) -> f64 {
+    use rustfft::{FftPlanner, num_complex::Complex};
+    let n = y.len();
+    let mut buf: Vec<Complex<f64>> = y
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| {
+            let x = std::f64::consts::TAU * i as f64 / n as f64;
+            let w =
+                0.35875 - 0.48829 * x.cos() + 0.14128 * (2.0 * x).cos() - 0.01168 * (3.0 * x).cos();
+            Complex::new(v as f64 * w, 0.0)
+        })
+        .collect();
+    FftPlanner::new().plan_fft_forward(n).process(&mut buf);
+    let bin = RATE as f64 / n as f64;
+    let mut total = 1e-30;
+    for (k, c) in buf[..n / 2].iter().enumerate() {
+        let f = k as f64 * bin;
+        if f < above {
+            continue;
+        }
+        if let Some(f0) = f0 {
+            let h = (f / f0).round();
+            if h >= 1.0 && (f - h * f0).abs() <= 5.0 * bin {
+                continue;
+            }
+        }
+        total += c.norm_sqr();
+    }
+    10.0 * total.log10()
+}
+
+#[test]
+fn quality_2_folds_less_with_a_lot_of_drive() {
+    // Una nota aguda y fija (sin barrido), larga, saturada del todo.
+    let measure = |quality: f32| {
+        let mut p = plain();
+        set(&mut p, "drive", 1.0);
+        set(&mut p, "decay", 5000.0);
+        set(&mut p, "tail", 1000.0);
+        set(&mut p, "quality", quality);
+        let note = 83.0;
+        set(&mut p, "sweep", hz(note) as f32);
+        let y = render(&p, &[(0, hit(note))], ms(800.0));
+        let seg = &y[ms(200.0)..ms(200.0) + 16_384];
+        (
+            energy(seg, 4_000.0, Some(hz(note))),
+            energy(seg, 20.0, Some(hz(note))),
+        )
+    };
+    let (high1, alias1) = measure(1.0);
+    let (high2, alias2) = measure(2.0);
+    eprintln!(
+        "plegado: {alias1:.1} dB con 1, {alias2:.1} con 2; por encima de 4 kHz: {high1:.1} y {high2:.1}"
+    );
+    assert!(
+        high2 < high1 - 6.0,
+        "plegado por encima de 4 kHz: {high1:.1} dB con 1, {high2:.1} con 2"
+    );
+    assert!(
+        alias2 < alias1 - 6.0,
+        "fuera de los armónicos: {alias1:.1} dB con 1, {alias2:.1} con 2"
+    );
+}
+
+#[test]
+fn extreme_settings_stay_finite_and_bounded() {
+    let extremes: [(&str, [f32; 2]); 13] = [
+        ("sweep", [20.0, 2000.0]),
+        ("sweep_t", [1.0, 1000.0]),
+        ("sweep_curve", [0.0, 1.0]),
+        ("decay", [10.0, 5000.0]),
+        ("tail", [0.0, 5000.0]),
+        ("click", [0.0, 1.0]),
+        ("click_t", [1.0, 8.0]),
+        ("click_tone", [200.0, 16_000.0]),
+        ("body", [0.0, 1.0]),
+        ("drive", [0.0, 1.0]),
+        ("cutoff", [20.0, 20_000.0]),
+        ("phase", [0.0, 360.0]),
+        ("quality", [1.0, 2.0]),
+    ];
+    for corner in 0..64u32 {
+        let mut p = kick();
+        for (k, (name, values)) in extremes.iter().enumerate() {
+            // Cada esquina mezcla mínimos y máximos de otra forma.
+            let pick = ((corner.wrapping_mul(2_654_435_761) >> k) & 1) as usize;
+            set(&mut p, name, values[pick]);
+        }
+        p.validate().unwrap();
+        for note in [0.0, 31.0, 127.0] {
+            let notes: Vec<(usize, NoteEvent)> = (0..4)
+                .map(|i| {
+                    let ev = NoteEvent {
+                        accent: i % 2 == 1,
+                        slide: i == 2,
+                        gain: 4.0,
+                        ..hit(note)
+                    };
+                    (i * ms(3.0), ev)
+                })
+                .collect();
+            let y = synth::render(&p, &NO_CURVES, &notes, ms(150.0), RATE);
+            assert!(
+                y.iter().all(|v| v.is_finite()),
+                "esquina {corner}, nota {note}"
+            );
+            let peak = y.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            assert!(peak < 8.0, "esquina {corner}, nota {note}: pico {peak}");
+        }
+    }
+    // Sin golpes, silencio exacto.
+    let y = render(&kick(), &[], ms(50.0));
+    assert!(y.iter().all(|&v| v == 0.0));
+}
+
+#[test]
+fn the_engine_track_plays_the_kick_and_its_state_stays_finite() {
+    let p = kick();
+    let mut s = Synth::new(RATE);
+    let clock = SongClock::stopped(RATE as f64 / 8.0, 2 * RATE as u64);
+    let mut out = vec![0.0f32; 2 * 256];
+    for i in 0..400 {
+        if i % 3 == 0 {
+            s.note_on(&p, hit(31.0 + (i % 5) as f32));
+        }
+        out.fill(0.0);
+        s.mix_into(&mut out, &p, &NO_CURVES, &clock);
+        assert!(s.is_finite());
+        assert!(out.iter().all(|v| v.is_finite()));
+    }
 }

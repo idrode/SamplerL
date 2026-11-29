@@ -812,7 +812,7 @@ impl Kick {
     }
 }
 
-/// Rango del fundido del choke del bombo (ms).
+/// Rango del fundido del choke del bombo (ms)./// Rango del fundido del choke del bombo (ms).
 pub const KICK_CHOKE_MS: (f32, f32) = (0.5, 20.0);
 /// Ataque del bombo (ms): lo justo para que un golpe que no empieza en el
 /// cruce por cero (`phase`) no salte de golpe.
@@ -820,6 +820,9 @@ pub const KICK_ATTACK_MS: f32 = 0.3;
 /// Corte del paso alto contra la continua del bombo, tras la saturación
 /// (Hz; fijo).
 pub const KICK_DC_HZ: f32 = 20.0;
+/// Ganancia del ruido filtrado del click con `click` = 1 (el paso banda
+/// deja pasar poco de un ruido blanco): pica más o menos como el golpe.
+const CLICK_GAIN: f32 = 2.5;
 
 /// Cortes del paso alto de la voz analógica ([`Analog::hpf`] 1 a 3), en
 /// Hz: quita el retumbe, adelgaza o deja solo el cuerpo de arriba.
@@ -1487,6 +1490,8 @@ struct Block<'a> {
     /// Con modulación por golpe, el balance de la voz (de -1 a 1) al
     /// principio y al final del bloque.
     balance: (f32, f32),
+    /// El coeficiente del paso alto contra la continua del bombo.
+    kick_dc: f32,
 }
 
 /// Coeficiente de un polo de `ms` (99 % del camino en ese tiempo); con 0,
@@ -2160,23 +2165,67 @@ impl Voice {
                 }
             }
             let body = p(BODY);
-            let dt = hz as f64 / sr as f64;
-            let at = self.osc[0].phase;
-            let mut y = osc::shape(Wave::Sine, at, dt, 0.5) as f32;
-            if body > 0.0 {
-                // La triangular en fase con el seno (cruza el cero subiendo
-                // en la misma fase).
-                let tri = osc::shape(Wave::Triangle, (at + 0.75).fract(), dt, 0.5) as f32;
-                y += (tri - y) * body;
-            }
-            let next = at + dt;
-            self.osc[0].phase = next - next.floor();
+            // El click: ruido por un paso banda en `click_tone`, con una
+            // ventana que cae como (1 − t/T)² en `click_t`.
+            let click = if (self.kick_t as f32) <= self.kick_click {
+                let w = 1.0 - (self.kick_t - 1) as f32 / self.kick_click;
+                CLICK_GAIN * p(CLICK) * w * w
+            } else {
+                0.0
+            };
             let accent = 1.0 + patch.accent.gain * p(ACCENT) * self.accent;
             let mut level = self.gain * accent * patch.level * p(LEVEL);
             if b.expr {
                 level *= b.gain.0 + (b.gain.1 - b.gain.0) * t;
             }
-            let x = y * env * level;
+            let drive = p(DRIVE);
+            let (pre, post) = if drive > 0.0 {
+                let pre = 1.0 + 15.0 * drive * drive;
+                (pre, 1.0 / soft(pre))
+            } else {
+                (1.0, 1.0)
+            };
+            // Con `quality` 2, el oscilador, el click y la saturación van al
+            // doble y se diezman (lo que la saturación pliega queda por
+            // encima de lo audible).
+            let twice = kick.quality == 2;
+            let rate = if twice { 2.0 * sr } else { sr };
+            let dt = hz as f64 / rate as f64;
+            let click_g = warp(p(CLICK_TONE), rate);
+            let mut x = 0.0;
+            for _ in 0..if twice { 2 } else { 1 } {
+                let at = self.osc[0].phase;
+                let mut y = osc::shape(Wave::Sine, at, dt, 0.5) as f32;
+                if body > 0.0 {
+                    // La triangular en fase con el seno (cruza el cero
+                    // subiendo en la misma fase).
+                    let tri = osc::shape(Wave::Triangle, (at + 0.75).fract(), dt, 0.5) as f32;
+                    y += (tri - y) * body;
+                }
+                let next = at + dt;
+                self.osc[0].phase = next - next.floor();
+                y *= env;
+                if click > 0.0 {
+                    let n = self.noise.next();
+                    y += click * self.filter[1].next(n, click_g, 0.3, FilterMode::Bandpass);
+                }
+                if drive > 0.0 {
+                    y = soft(pre * y) * post;
+                }
+                if twice {
+                    self.down[0].push(y);
+                } else {
+                    x = y;
+                }
+            }
+            if twice {
+                x = self.down[0].output();
+            }
+            // Sin continua tras la saturación, y el paso bajo.
+            x = self.filter[0].hp.next(x, b.kick_dc);
+            let lp = warp(p(CUTOFF), sr);
+            x = self.filter[0].next(x, lp, 0.0, FilterMode::Lowpass);
+            let x = x * level;
             let (mut gl, mut gr) = constant_power(p(PAN));
             if b.expr && (b.balance.0 != 0.0 || b.balance.1 != 0.0) {
                 let pan = (b.balance.0 + (b.balance.1 - b.balance.0) * t).clamp(-1.0, 1.0);
@@ -2199,7 +2248,6 @@ impl Voice {
                 self.active = false;
             }
         }
-        let _ = kick;
     }
 }
 
@@ -2705,6 +2753,12 @@ impl Synth {
                 bend: (0.0, 0.0),
                 gain: (1.0, 1.0),
                 balance: (0.0, 0.0),
+                kick_dc: if patch.kick.is_some() {
+                    let g = warp(KICK_DC_HZ, sr);
+                    g / (1.0 + g)
+                } else {
+                    0.0
+                },
             };
             let expressive = patch.expr.iter().any(Option::is_some);
             let base = k * block;
