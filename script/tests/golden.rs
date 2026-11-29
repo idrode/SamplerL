@@ -163,8 +163,10 @@ fn songs_render_like_before_phase_g() {
 /// Huellas de lo que las cinco de [`SONGS`] no tocan (N10 de
 /// `docs/AUDITORIA-2.md`): los sintetizadores (sub con un EQ dinámico en
 /// sidechain, subharm y sh101), los buses con sus efectos, las lanes y los
-/// grupos con macros, y los efectos de modulación (flanger, phaser y
-/// chorus en la pista, en un corte, en un paso y en un grupo). Las canciones son copias fijas (basadas en las
+/// grupos con macros, los efectos de modulación (flanger, phaser y
+/// chorus en la pista, en un corte, en un paso y en un grupo) y el bombo
+/// (sus cuatro sonidos, lo que cambia cada golpe, curvas y un bajo con
+/// sidechain). Las canciones son copias fijas (basadas en las
 /// recetas 10 a 22, que pueden cambiar). Como las de antes, las huellas
 /// solo se comprueban en x86_64 (ver arriba); en ARM64,
 /// `scripts/comparar-audio.sh`. Se imprimen con `HUELLAS=1 cargo test -p
@@ -294,6 +296,26 @@ mod("bark", { cutoff = { { "ahdsr", a = 1, d = 150, s = 0.2 }, { "velocity", min
 track("bajo", synth("acid")):melody("c . c! .  eb . c/ .  g . c! .  bb . c ."):mod("bark"):gain(0.5)
 "#,
         0x1a44_b2ff_db08_f7d0,
+    ),
+    (
+        "bombo",
+        r#"bpm(128)
+local amen = sample("amen.wav"):slice(8)
+track("drums", amen):steps(". . 2 .  3 . . .  . 6 2 .  7 . . ."):gain(0.5)
+track("bombo", kick{ preset = "techno", sweep = ramp(180, 320, "2 compases") })
+  :steps("x . . .  x . . x!  x . . .  x{decay=120,sweep=400} . x/ x{lp=900}")
+track("sub", kick{ preset = "sub", quality = 1, pan = -0.3 }):steps("x . . .  . . . .  . . . .  . . . .")
+  :gain(0.5)
+track("break", kick{ preset = "break", decay = lfo(0.5, 120, 400) }):steps(". . x .  . . . .  . . x .  . x . ."):gain(0.6)
+track("dist", kick{ preset = "dist", phase = 90, body = 0.6 })
+  :steps(". . . .  . . . .  x . . .  . . . .")
+  :gain(0.4)
+track("bajo", sh101{ cutoff = 600, res = 0.5, d = 200, s = 0 })
+  :melody(". c . c  . c . eb  . c . c  . g1 . bb1")
+  :sidechain("bombo", { mode = "pattern", depth = -12, release = 150 })
+  :gain(0.6)
+"#,
+        0xe72f_38ee_a2ee_7d36,
     ),
 ];
 

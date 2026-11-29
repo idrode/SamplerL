@@ -4795,6 +4795,33 @@ fn synth_options(lua: &Lua, kind: &str, table: Option<&Table>) -> mlua::Result<I
     let mut patch = preset.patch(root as f32);
     let mut curves = [None; engine::synth::PARAM_COUNT];
     let mut seed = None;
+    // Un sonido de partida del bombo va primero: lo demás de la tabla
+    // manda sobre él.
+    if let Some(table) = table
+        && registered.name == "kick"
+    {
+        let chosen: Value = table.get("preset")?;
+        if is_curve(&chosen)
+            && let Some(param) = registered.params.iter().find(|p| p.name == "preset")
+        {
+            no_curve(lua, &who, param)?;
+        }
+        if !chosen.is_nil() {
+            let sound = match &chosen {
+                Value::String(name) => engine::synth::kick::sound(name.to_str()?.as_ref()),
+                _ => None,
+            };
+            let sound = sound.ok_or_else(|| {
+                let names: Vec<String> = engine::synth::kick::SOUNDS
+                    .iter()
+                    .map(|s| format!("\"{}\"", s.name))
+                    .collect();
+                fail(lua, format!("{who}: preset es {}", or_list(&names)))
+            })?;
+            sound.apply(&mut patch);
+            root = sound.root;
+        }
+    }
     if let Some(table) = table {
         let known: Vec<&str> = registered.params.iter().map(|p| p.name).collect();
         for pair in table.pairs::<Value, Value>() {
@@ -4908,6 +4935,8 @@ fn synth_options(lua: &Lua, kind: &str, table: Option<&Table>) -> mlua::Result<I
                         )
                     })?;
                 }
+                // Ya puesto, antes que lo demás.
+                "preset" => {}
                 "seed" => match value {
                     Value::Integer(n) if n >= 0 => seed = Some(n as u64),
                     _ => {

@@ -604,3 +604,42 @@ fn the_engine_track_plays_the_kick_and_its_state_stays_finite() {
         assert!(out.iter().all(|v| v.is_finite()));
     }
 }
+
+/// Cada sonido de partida: válido, suena, no pasa de 0 dBFS y se distingue
+/// en lo que dice (el sub dura más, el de break tiene más click, el
+/// distorsionado más armónicos).
+#[test]
+fn every_sound_is_what_it_says() {
+    let mut stats = Vec::new();
+    for s in kick::SOUNDS {
+        let mut p = kick::patch(s.root as f32);
+        s.apply(&mut p);
+        p.validate().unwrap();
+        let y = render(&p, &[(0, hit(s.root as f32))], ms(2000.0));
+        assert!(y.iter().all(|v| v.is_finite()), "{}", s.name);
+        let peak = y.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!((0.3..1.0).contains(&peak), "{}: pico {peak}", s.name);
+        let late = window_peak(&y, ms(600.0));
+        let attack = energy(&y[..ms(8.0)], 2000.0, None);
+        let total = energy(&y[..ms(300.0)], 20.0, None);
+        let harmonics = energy(&y[ms(60.0)..ms(60.0) + 8192], 300.0, None);
+        eprintln!(
+            "{}: pico {:.1} dBFS, a 600 ms {:.1} dB, click {:.1} dB, por encima de 300 Hz {:.1} dB",
+            s.name,
+            db(peak),
+            db(late) - db(peak),
+            attack - total,
+            harmonics - total
+        );
+        stats.push((s.name, late / peak, attack - total, harmonics - total));
+    }
+    let get = |name: &str| *stats.iter().find(|s| s.0 == name).unwrap();
+    let (techno, sub, brk, dist) = (get("techno"), get("sub"), get("break"), get("dist"));
+    assert!(sub.1 > 10.0 * techno.1, "el sub dura más");
+    assert!(brk.2 > techno.2 + 3.0, "el de break tiene más click");
+    assert!(
+        dist.3 > techno.3 + 3.0,
+        "el distorsionado tiene más armónicos"
+    );
+    assert!(kick::sound("techno").is_some() && kick::sound("trap").is_none());
+}

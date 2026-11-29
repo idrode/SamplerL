@@ -1876,12 +1876,14 @@ pub const FUNCTIONS: &[Function] = &[
               desliza en `glide` ms sin volver a golpear), la velocidad (`@`) y, \
               entre llaves, lo que cambia ese golpe: `{decay=...}`, `{sweep=...}`, \
               `{sweep_t=...}`, `{tail=...}`, `{click=...}` y `{cutoff=...}` o \
-              `{lp=...}` (su paso bajo).",
+              `{lp=...}` (su paso bajo). `preset` parte de uno de sus cuatro \
+              sonidos (`\"techno\"`, `\"sub\"`, `\"break\"`, `\"dist\"`), y lo demás \
+              de la tabla manda sobre él.",
         params: &[Param {
             name: "opciones",
             description: "tabla con sus parámetros (ver abajo)",
         }],
-        template: "kick{ sweep = ${250}, sweep_t = ${40}, decay = ${320}, click = ${0.3}, drive = ${0.4} }",
+        template: "kick{ preset = \"${techno}\", decay = ${320} }",
         example: Some(
             "bpm(128)\n\
              local bd = kick{ root = \"C1\", sweep = 250, sweep_t = 40, decay = 320, click = 0.3, drive = 0.4 }\n\
@@ -4895,6 +4897,15 @@ const SH101_OWN: [FxParam; 28] = [
 /// los numéricos son los de `engine::synth::kick::PARAMS`; un test lo
 /// comprueba).
 pub const KICK_PARAMS: &[FxParam] = &[
+    FxParam {
+        name: "preset",
+        description: "un sonido de partida: `techno` (seco y corto, con pegada), `sub` (largo y grave, un sub kick), `break` (click fuerte y cuerpo corto, para que corte sobre un break) o `dist` (saturado y con cuerpo); lo demás de la tabla manda sobre él",
+        default: Some("ninguno"),
+        valid: "`\"techno\"`, `\"sub\"`, `\"break\"` o `\"dist\"`",
+        values: &["techno", "sub", "break", "dist"],
+        template: "preset = \"${techno}\"",
+        automate: Auto::No(DISCRETE),
+    },
     FxParam {
         name: "root",
         description: "la nota final del golpe con 0 semitonos (`melody` sin octava toca en la suya); un paso con pitch (`x^5`) la sube",

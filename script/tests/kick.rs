@@ -260,3 +260,42 @@ fn its_knobs_are_only_on_its_track() {
     }
     assert!(has("acid", "cutoff"));
 }
+
+#[test]
+fn a_preset_is_a_starting_point() {
+    for sound in kick::SOUNDS {
+        let one = song_ok(&format!(
+            "track(\"bd\", kick{{ preset = \"{}\" }}):steps(\"x . . .  . . . .  . . . .  . . . .\")",
+            sound.name
+        ));
+        let def = one.tracks[0].instrument.unwrap();
+        let mut patch = kick::patch(sound.root as f32);
+        sound.apply(&mut patch);
+        let got = def.synth.unwrap().patch;
+        assert_eq!(def.root, sound.root, "{}", sound.name);
+        assert_eq!(got.params, patch.params, "{}", sound.name);
+        assert_eq!(got.kick, patch.kick, "{}", sound.name);
+    }
+    // Lo demás de la tabla manda, esté antes o después.
+    let mixed = song_ok(
+        "track(\"bd\", kick{ decay = 90, preset = \"sub\", root = \"A1\" })\n  \
+         :steps(\"x . . .  . . . .  . . . .  . . . .\")",
+    );
+    let def = mixed.tracks[0].instrument.unwrap();
+    let patch = def.synth.unwrap().patch;
+    assert_eq!(def.root, 33);
+    assert_eq!(patch.params[synth::KICK_DECAY], 90.0);
+    assert_eq!(
+        patch.params[synth::TAIL],
+        120.0,
+        "lo del sub que no se cambia"
+    );
+    let Err(err) = song("local x = 1\nkick{ preset = \"trap\" }") else {
+        panic!("un sonido que no existe");
+    };
+    assert!(err.contains("song.lua:3:"), "{err}");
+    assert!(
+        err.contains("preset es \"techno\", \"sub\", \"break\" o \"dist\""),
+        "{err}"
+    );
+}

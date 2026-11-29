@@ -217,3 +217,106 @@ pub fn patch(root: f32) -> Patch {
     defaults(&mut patch, &PARAMS);
     patch
 }
+
+/// Un sonido de partida del bombo (`kick{ preset = "techno" }`): su raíz y
+/// los valores de algunos de sus parámetros (los demás, los de siempre).
+#[derive(Debug, Clone, Copy)]
+pub struct Sound {
+    pub name: &'static str,
+    /// Qué es, para la guía y la ayuda.
+    pub summary: &'static str,
+    /// Raíz (nota MIDI).
+    pub root: i32,
+    pub values: &'static [(&'static str, f32)],
+}
+
+impl Sound {
+    /// Pone sus valores en el patch (su raíz la pone quien lo llama).
+    pub fn apply(&self, patch: &mut Patch) {
+        for &(name, value) in self.values {
+            param(name)
+                .expect("cada valor de un sonido es un parámetro del bombo")
+                .set(patch, value);
+        }
+    }
+}
+
+/// Los sonidos de partida.
+pub const SOUNDS: [Sound; 4] = [
+    Sound {
+        name: "techno",
+        summary: "seco y corto, con pegada: el de un cuatro por cuatro",
+        root: 31,
+        values: &[
+            ("sweep", 220.0),
+            ("sweep_t", 35.0),
+            ("sweep_curve", 0.7),
+            ("decay", 260.0),
+            ("click", 0.25),
+            ("click_t", 2.0),
+            ("click_tone", 4000.0),
+            ("body", 0.1),
+            ("drive", 0.25),
+            ("cutoff", 12_000.0),
+        ],
+    },
+    Sound {
+        name: "sub",
+        summary: "largo y grave, casi un seno: un sub kick de 808",
+        root: 26,
+        values: &[
+            ("sweep", 110.0),
+            ("sweep_t", 80.0),
+            ("sweep_curve", 0.5),
+            ("decay", 1400.0),
+            ("tail", 120.0),
+            ("click", 0.06),
+            ("click_t", 2.0),
+            ("click_tone", 2500.0),
+            ("body", 0.0),
+            ("drive", 0.08),
+            ("cutoff", 2500.0),
+        ],
+    },
+    Sound {
+        name: "break",
+        summary: "click fuerte y cuerpo corto, para que corte sobre un break",
+        root: 33,
+        values: &[
+            ("sweep", 320.0),
+            ("sweep_t", 22.0),
+            ("sweep_curve", 0.8),
+            ("decay", 200.0),
+            ("click", 0.85),
+            ("click_t", 4.0),
+            ("click_tone", 3000.0),
+            ("body", 0.25),
+            ("drive", 0.3),
+            ("cutoff", 16_000.0),
+        ],
+    },
+    Sound {
+        name: "dist",
+        summary: "saturado y con cuerpo, al doble para que no zumbe",
+        root: 31,
+        values: &[
+            ("sweep", 280.0),
+            ("sweep_t", 45.0),
+            ("sweep_curve", 0.6),
+            ("decay", 450.0),
+            ("tail", 40.0),
+            ("click", 0.4),
+            ("click_t", 3.0),
+            ("click_tone", 3500.0),
+            ("body", 0.4),
+            ("drive", 0.9),
+            ("cutoff", 7000.0),
+            ("quality", 2.0),
+        ],
+    },
+];
+
+/// El sonido de partida que se llama `name`.
+pub fn sound(name: &str) -> Option<&'static Sound> {
+    SOUNDS.iter().find(|s| s.name == name)
+}
