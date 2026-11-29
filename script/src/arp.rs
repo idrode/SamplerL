@@ -81,6 +81,22 @@ impl OctMode {
     }
 }
 
+/// Lo que dura cada nota dentro de los pasos que le tocan.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Gate {
+    /// Esa parte de sus pasos (de [`MIN_GATE`] a 1), redondeada a pasos
+    /// enteros de la rejilla y como poco uno: la rejilla es de semicorcheas.
+    Fraction(f32),
+    /// Hasta la siguiente, ligada con `/` (el glide del sh101 en `auto`).
+    Legato,
+}
+
+/// Lo menos que dura una nota (`gate`), como parte de sus pasos.
+pub const MIN_GATE: f32 = 0.05;
+/// Swing recto y máximo, como `pista:swing` (porcentaje MPC).
+pub const STRAIGHT_SWING: f32 = 50.0;
+pub const MAX_SWING: f32 = 75.0;
+
 /// Lo que se puede pedir (los valores ya validados).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Options {
@@ -92,6 +108,24 @@ pub struct Options {
     pub unique: bool,
     /// La semilla de `azar` (obligatoria con él).
     pub seed: Option<u64>,
+    /// Pasos de la rejilla (semicorcheas) por nota.
+    pub div: usize,
+    pub gate: Gate,
+    /// Swing de las notas pares (la 2.ª, la 4.ª...), en porcentaje MPC.
+    pub swing: f32,
+    /// Qué notas llevan acento, por su posición (se repite).
+    pub accent: Option<Vec<bool>>,
+    /// Con él, el acento es de volumen: las notas sin acento suenan a este
+    /// volumen (`@`) en vez de llevar `!` las que lo tienen.
+    pub accent_vol: Option<f32>,
+    /// Notas del arpegio que se saltan al empezar (desfase).
+    pub start: usize,
+    /// Qué notas suenan, por su posición (se repite); las demás son un
+    /// silencio que también gasta su nota.
+    pub rests: Option<Vec<bool>>,
+    /// Sufijos de paso de cada nota (`""`, `"@0.6"`, `"{sub=0.8}"`), por
+    /// su posición (se repite).
+    pub per_step: Vec<String>,
     /// Pasos de la rejilla del patrón (semicorcheas): `None`, los de la
     /// pista donde se use.
     pub length: Option<usize>,
@@ -105,6 +139,14 @@ impl Default for Options {
             oct_mode: OctMode::Cycle,
             unique: false,
             seed: None,
+            div: 1,
+            gate: Gate::Fraction(1.0),
+            swing: STRAIGHT_SWING,
+            accent: None,
+            accent_vol: None,
+            start: 0,
+            rests: None,
+            per_step: Vec::new(),
             length: None,
         }
     }
@@ -271,9 +313,143 @@ pub fn melody_note(midi: i32) -> String {
     patterns::note_name(midi).to_ascii_lowercase()
 }
 
-/// El arpegio en `length` pasos: una nota por paso, el ciclo repetido
-/// hasta llenarlos.
+/// Una marca por posición (`"x . . x"`): `x` (o `!`) sí, `.` no.
+pub fn marks(text: &str, who: &str) -> Result<Vec<bool>, String> {
+    let marks: Vec<bool> = text
+        .split_whitespace()
+        .map(|t| match t {
+            "x" | "X" | "!" => Ok(true),
+            "." => Ok(false),
+            other => Err(format!(
+                "{who} = \"{text}\": cada posición es x o . (no \"{other}\")"
+            )),
+        })
+        .collect::<Result<_, String>>()?;
+    if !(1..=engine::MAX_STEPS).contains(&marks.len()) {
+        return Err(format!(
+            "{who} = \"{text}\": de 1 a {} posiciones",
+            engine::MAX_STEPS
+        ));
+    }
+    Ok(marks)
+}
+
+/// Los pasos de una figura de `div` (`"1/16"` es uno; `"1/8"`, dos;
+/// `"3/16"`, tres; `"1 compás"`, 16): tiene que caer en la rejilla de
+/// semicorcheas, y si no, el error propone la más cercana que cae.
+pub fn div_steps(text: &str) -> Result<usize, String> {
+    let wrong = || {
+        format!(
+            "div = \"{text}\": es una figura (\"1/16\", \"1/8\", \"3/16\"), compases (\"1 compás\") o pasos (un número)"
+        )
+    };
+    let steps = match crate::step_fx::dur_text(text).map_err(|_| wrong())? {
+        engine::Dur::Note { num, den } if num > 0 && den > 0 => {
+            let sixteenths = 16 * num as u32;
+            if !sixteenths.is_multiple_of(den as u32) {
+                let exact = sixteenths as f64 / den as f64;
+                let near = (exact.round() as usize).clamp(1, engine::MAX_STEPS);
+                return Err(format!(
+                    "div = \"{text}\" no cae en la rejilla de semicorcheas (serían {exact:.2} pasos; \
+                     sin tresillos): prueba \"{}\"",
+                    figure(near)
+                ));
+            }
+            (sixteenths / den as u32) as usize
+        }
+        engine::Dur::Bars(n) => 16 * n as usize,
+        _ => return Err(wrong()),
+    };
+    if !(1..=engine::MAX_STEPS).contains(&steps) {
+        return Err(format!(
+            "div = \"{text}\": de 1 a {} pasos por nota",
+            engine::MAX_STEPS
+        ));
+    }
+    Ok(steps)
+}
+
+/// `n` semicorcheas como figura reducida (`2` → `"1/8"`, `3` → `"3/16"`).
+pub fn figure(n: usize) -> String {
+    let mut den = 16;
+    let mut num = n;
+    while num.is_multiple_of(2) && den > 1 {
+        num /= 2;
+        den /= 2;
+    }
+    format!("{num}/{den}")
+}
+
+impl Options {
+    /// Comprueba los rangos.
+    pub fn check(&self) -> Result<(), String> {
+        if !(1..=MAX_OCTAVES).contains(&self.oct) {
+            return Err(format!("oct = {}: de 1 a {MAX_OCTAVES} octavas", self.oct));
+        }
+        if !(1..=engine::MAX_STEPS).contains(&self.div) {
+            return Err(format!(
+                "div = {}: de 1 a {} pasos por nota",
+                self.div,
+                engine::MAX_STEPS
+            ));
+        }
+        if let Gate::Fraction(g) = self.gate
+            && !(MIN_GATE..=1.0).contains(&g)
+        {
+            return Err(format!("gate = {g}: de {MIN_GATE} a 1, o \"legato\""));
+        }
+        if !(STRAIGHT_SWING..=MAX_SWING).contains(&self.swing) {
+            return Err(format!(
+                "swing = {}: de {STRAIGHT_SWING} (recto) a {MAX_SWING}, como pista:swing",
+                self.swing
+            ));
+        }
+        if let Some(v) = self.accent_vol
+            && !(0.0..=1.0).contains(&v)
+        {
+            return Err(format!("acento_vol = {v}: de 0 a 1"));
+        }
+        if self.accent_vol.is_some() && self.accent.is_none() {
+            return Err("acento_vol necesita acento (\"x . . x\")".into());
+        }
+        if self.start > MAX_NOTES * MAX_OCTAVES as usize * 2 {
+            return Err(format!(
+                "inicio = {}: demasiado (como mucho 256 notas)",
+                self.start
+            ));
+        }
+        for suffix in &self.per_step {
+            if suffix.contains(char::is_whitespace) {
+                return Err(format!(
+                    "por_paso: \"{suffix}\" lleva espacios (cada uno es un sufijo de paso: \"@0.6\", \"{{sub=0.8}}\")"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Retraso del swing (en pasos) de una nota par de `steps` pasos: el
+/// contratiempo cae en ese porcentaje del par de notas, como en
+/// `pista:swing` (allí, de un par de semicorcheas).
+fn swing_shift(swing: f32, steps: usize) -> (usize, f32) {
+    let delay = (2.0 * swing / 100.0 - 1.0).max(0.0) * steps as f32;
+    let whole = delay.floor();
+    let frac = delay - whole;
+    if frac > engine::MAX_DELAY {
+        (whole as usize + 1, 0.0)
+    } else {
+        (whole as usize, frac)
+    }
+}
+
+/// El arpegio sobre `length` pasos de la rejilla (o los de `largo`): cada
+/// nota en sus `div` pasos, desde su inicio (con el swing, las pares más
+/// tarde: pasos enteros y lo que quede como retraso del paso), sonando lo
+/// que diga `gate` (`_` para alargarla) o ligada a la siguiente (`/`); el
+/// ciclo se repite y lo que no cabe se corta.
 pub fn expand(notes: &[i32], o: &Options, length: usize) -> Result<Expanded, String> {
+    o.check()?;
     let length = o.length.unwrap_or(length);
     if !(1..=engine::MAX_STEPS).contains(&length) {
         return Err(format!(
@@ -281,14 +457,57 @@ pub fn expand(notes: &[i32], o: &Options, length: usize) -> Result<Expanded, Str
             engine::MAX_STEPS
         ));
     }
-    let tokens: Vec<String> = stream(notes, o, length)?
-        .into_iter()
-        .map(melody_note)
+    let s = o.div;
+    let slots = length.div_ceil(s);
+    let all = stream(notes, o, o.start + slots)?;
+    let played = &all[o.start..];
+    let at = |pos: usize, list: &Option<Vec<bool>>| list.as_ref().map(|l| l[pos % l.len()]);
+    // Dónde empieza cada nota (y su retraso), y si suena.
+    let starts: Vec<(usize, f32)> = (0..slots)
+        .map(|k| {
+            let (shift, frac) = if k % 2 == 1 {
+                swing_shift(o.swing, s)
+            } else {
+                (0, 0.0)
+            };
+            (k * s + shift, frac)
+        })
         .collect();
-    let out = Expanded {
-        delays: vec![0.0; tokens.len()],
-        tokens,
-    };
+    let sounds = |k: usize| at(k, &o.rests).unwrap_or(true) && starts[k].0 < length;
+    let mut tokens = vec![".".to_string(); length];
+    let mut delays = vec![0.0f32; length];
+    for k in 0..slots {
+        if !sounds(k) {
+            continue;
+        }
+        let (q, frac) = starts[k];
+        let next = starts.get(k + 1).map_or(length, |n| n.0).min(length);
+        let room = next - q;
+        let held = match o.gate {
+            Gate::Legato => room,
+            Gate::Fraction(g) => ((g * s as f32).round() as usize).clamp(1, room),
+        };
+        let mut token = melody_note(played[k]);
+        if let Some(accented) = at(k, &o.accent) {
+            match o.accent_vol {
+                None if accented => token.push('!'),
+                Some(vol) if !accented => token.push_str(&format!("@{vol}")),
+                _ => {}
+            }
+        }
+        if o.gate == Gate::Legato && k > 0 && sounds(k - 1) {
+            token.push('/');
+        }
+        if !o.per_step.is_empty() {
+            token.push_str(&o.per_step[k % o.per_step.len()]);
+        }
+        tokens[q] = token;
+        for t in &mut tokens[q + 1..q + held] {
+            *t = engine::notation::HOLD.to_string();
+        }
+        delays[q] = frac;
+    }
+    let out = Expanded { tokens, delays };
     engine::notation::check_length(&out.text()).map_err(|e| e.to_string())?;
     Ok(out)
 }
@@ -459,6 +678,152 @@ mod tests {
                 assert_eq!(expand(&CM, &o, 64).unwrap(), first, "{mode}");
             }
         }
+    }
+
+    fn up(f: impl FnOnce(&mut Options)) -> Options {
+        let mut o = Options {
+            mode: Mode::Up,
+            ..Options::default()
+        };
+        f(&mut o);
+        o
+    }
+
+    #[test]
+    fn div_spreads_the_notes_on_the_grid() {
+        assert_eq!(div_steps("1/16").unwrap(), 1);
+        assert_eq!(div_steps("1/8").unwrap(), 2);
+        assert_eq!(div_steps("3/16").unwrap(), 3);
+        assert_eq!(div_steps("1/4").unwrap(), 4);
+        assert_eq!(div_steps("1 compás").unwrap(), 16);
+        let e = div_steps("1/12").unwrap_err();
+        assert!(
+            e.contains("sin tresillos") && e.contains("prueba \"1/16\""),
+            "{e}"
+        );
+        let e = div_steps("1/6").unwrap_err();
+        assert!(e.contains("prueba \"3/16\""), "{e}");
+        let e = div_steps("1/24").unwrap_err();
+        assert!(e.contains("prueba \"1/16\""), "{e}");
+        assert!(div_steps("5 compases").unwrap_err().contains("de 1 a 64"));
+        assert!(div_steps("rápido").is_err());
+        let e = expand(&CM, &up(|o| o.div = 2), 16).unwrap();
+        assert_eq!(e.text(), "c3 _ d#3 _  g3 _ c3 _  d#3 _ g3 _  c3 _ d#3 _");
+        let e = expand(&CM, &up(|o| o.div = 3), 8).unwrap();
+        assert_eq!(e.text(), "c3 _ _ d#3  _ _ g3 _");
+    }
+
+    #[test]
+    fn gate_and_legato_in_the_notation() {
+        let e = expand(&CM, &up(|o| (o.div, o.gate) = (4, Gate::Fraction(0.5))), 8).unwrap();
+        assert_eq!(e.text(), "c3 _ . .  d#3 _ . .");
+        let e = expand(&CM, &up(|o| (o.div, o.gate) = (4, Gate::Fraction(0.05))), 8).unwrap();
+        assert_eq!(e.text(), "c3 . . .  d#3 . . .", "como poco un paso");
+        let e = expand(&CM, &up(|o| (o.div, o.gate) = (2, Gate::Legato)), 8).unwrap();
+        assert_eq!(e.text(), "c3 _ d#3/ _  g3/ _ c3/ _");
+        // Con `div` 1, un gate corto no cabe en la rejilla: un paso.
+        let e = expand(&CM, &up(|o| o.gate = Gate::Fraction(0.3)), 4).unwrap();
+        assert_eq!(e.text(), "c3 d#3 g3 c3");
+        // Tras un silencio no se liga.
+        let e = expand(
+            &CM,
+            &up(|o| {
+                o.gate = Gate::Legato;
+                o.rests = Some(vec![true, false, true]);
+            }),
+            6,
+        )
+        .unwrap();
+        assert_eq!(e.text(), "c3 . g3 c3/  . g3");
+    }
+
+    #[test]
+    fn swing_moves_exactly_the_even_notes() {
+        // Semicorcheas: el retraso de pista:swing en las pares.
+        let e = expand(&CM, &up(|o| o.swing = 62.0), 8).unwrap();
+        assert_eq!(e.text(), "c3 d#3 g3 c3  d#3 g3 c3 d#3");
+        for (i, d) in e.delays.iter().enumerate() {
+            let want = if i % 2 == 1 { 0.24 } else { 0.0 };
+            assert!((d - want).abs() < 1e-6, "paso {i}: {d}");
+        }
+        // Corcheas al 75 %: la par cae un paso entero más tarde.
+        let e = expand(&CM, &up(|o| (o.div, o.swing) = (2, 75.0)), 8).unwrap();
+        assert_eq!(e.text(), "c3 _ . d#3  g3 _ . c3");
+        assert!(e.delays.iter().all(|&d| d == 0.0));
+        // Al 66 %: 1,28 pasos, uno entero y 0,28 de retraso.
+        let e = expand(&CM, &up(|o| (o.div, o.swing) = (4, 66.0)), 8).unwrap();
+        assert_eq!(e.text(), "c3 _ _ _  . d#3 _ _");
+        assert!((e.delays[5] - 0.28).abs() < 1e-5, "{:?}", e.delays);
+        // Recto: nada se mueve.
+        let e = expand(&CM, &up(|_| {}), 8).unwrap();
+        assert!(e.delays.iter().all(|&d| d == 0.0));
+    }
+
+    #[test]
+    fn accents_rests_start_and_per_step_fall_where_asked() {
+        let e = expand(
+            &CM,
+            &up(|o| o.accent = Some(marks("x . . x", "acento").unwrap())),
+            8,
+        )
+        .unwrap();
+        assert_eq!(e.text(), "c3! d#3 g3 c3!  d#3! g3 c3 d#3!");
+        let e = expand(
+            &CM,
+            &up(|o| {
+                o.accent = Some(vec![true, false]);
+                o.accent_vol = Some(0.6);
+            }),
+            4,
+        )
+        .unwrap();
+        assert_eq!(e.text(), "c3 d#3@0.6 g3 c3@0.6");
+        let e = expand(
+            &CM,
+            &up(|o| o.rests = Some(marks("x x . x", "silencios").unwrap())),
+            8,
+        )
+        .unwrap();
+        assert_eq!(
+            e.text(),
+            "c3 d#3 . c3  d#3 g3 . d#3",
+            "el silencio gasta su nota"
+        );
+        let e = expand(&CM, &up(|o| o.start = 1), 4).unwrap();
+        assert_eq!(e.text(), "d#3 g3 c3 d#3");
+        let e = expand(
+            &CM,
+            &up(|o| o.per_step = vec![String::new(), "@0.5".into()]),
+            4,
+        )
+        .unwrap();
+        assert_eq!(e.text(), "c3 d#3@0.5 g3 c3@0.5");
+        assert!(marks("x o", "acento").unwrap_err().contains("x o ."));
+    }
+
+    #[test]
+    fn the_length_is_what_was_asked() {
+        for length in [1, 5, 16, 17, 32, 64] {
+            for div in [1, 2, 3, 4] {
+                let e = expand(&CM, &up(|o| o.div = div), length).unwrap();
+                assert_eq!(e.tokens.len(), length);
+                assert_eq!(engine::notation::step_texts(&e.text()).len(), length);
+            }
+        }
+        let e = expand(&CM, &up(|o| o.length = Some(32)), 16).unwrap();
+        assert_eq!(e.tokens.len(), 32, "largo manda sobre la pista");
+        assert!(
+            expand(&CM, &up(|o| o.length = Some(65)), 16)
+                .unwrap_err()
+                .contains("de 1 a 64")
+        );
+        assert!(
+            expand(&CM, &up(|o| o.oct = 5), 16)
+                .unwrap_err()
+                .contains("de 1 a 4")
+        );
+        assert!(expand(&CM, &up(|o| o.gate = Gate::Fraction(0.0)), 16).is_err());
+        assert!(expand(&CM, &up(|o| o.swing = 80.0), 16).is_err());
     }
 
     #[test]
