@@ -32,6 +32,7 @@ use crate::Adsr;
 use crate::automation::{Curve, mix};
 use env::{Env, Rates, Stage};
 use filter::{Filter, soft, warp};
+pub use osc::sin_cycles;
 use osc::{Halfband, Noise, Osc};
 
 /// Osciladores desafinados por voz como máximo (unison).

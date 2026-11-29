@@ -210,3 +210,29 @@ impl Halfband {
         acc
     }
 }
+
+/// sen(2π·x) con `x` en ciclos, sin `libm`: la fase se lleva a un cuarto de
+/// periodo por simetría y allí va un polinomio de Taylor de grado 11 en
+/// `f32` (solo sumas y productos, sin `mul_add`: el mismo resultado bit a
+/// bit en x86_64 y en ARM64). Error máximo medido frente a `f64::sin`:
+/// ver `engine/tests/fm.rs`.
+#[inline]
+pub fn sin_cycles(x: f32) -> f32 {
+    // A [-0,5, 0,5] y luego a [-0,25, 0,25] (sen(π − a) = sen a).
+    let mut r = x - x.round();
+    if r > 0.25 {
+        r = 0.5 - r;
+    } else if r < -0.25 {
+        r = -0.5 - r;
+    }
+    let t = std::f32::consts::TAU * r;
+    let t2 = t * t;
+    // t − t³/3! + t⁵/5! − t⁷/7! + t⁹/9! − t¹¹/11!
+    let p = -2.505_210_8e-8;
+    let p = p * t2 + 2.755_731_9e-6;
+    let p = p * t2 - 1.984_127e-4;
+    let p = p * t2 + 8.333_333e-3;
+    let p = p * t2 - 1.666_666_7e-1;
+    let p = p * t2 + 1.0;
+    t * p
+}
