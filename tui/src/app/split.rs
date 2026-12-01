@@ -94,6 +94,7 @@ fn editor_side(action: Action) -> bool {
     matches!(
         action,
         Action::ToggleVim
+            | Action::EditorPalette
             | Action::OpenMenu
             | Action::TerminalInfo
             | Action::Undo

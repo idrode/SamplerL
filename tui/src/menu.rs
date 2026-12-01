@@ -85,9 +85,8 @@ pub fn menu_of(action: Action) -> Option<Menu> {
         SidechainView | LanesView | Occupancy | PianoRoll | Highlight | ResetMeters
         | AnalyzeMasking | LiveClashes | Focus(_) | ToggleExplorer | RefreshFiles
         | EditorTaller | EditorShorter | Wider | Narrower | MaximizeEditor | FloatEditor
-        | FloatUp | FloatDown | FloatLeft | FloatRight | WaveStyle | SpectrumStyle | MasterViz => {
-            Menu::View
-        }
+        | FloatUp | FloatDown | FloatLeft | FloatRight | WaveStyle | EditorPalette
+        | SpectrumStyle | MasterViz => Menu::View,
         EditorWindow | EditorBack | RollWindow | RollBack | Devices | RefreshDevices
         | DevicesWindow | DevicesBack | SpectrumWindow | SpectrumBack => Menu::Windows,
         TerminalInfo => Menu::Help,
@@ -122,7 +121,7 @@ pub fn submenu_of(action: Action) -> Option<&'static str> {
         NextSection | PreviousSection | JumpSection | LoopSection | FollowTimeline => "Secciones",
         Focus(_) => "Foco",
         EditorTaller | EditorShorter | Wider | Narrower | MaximizeEditor | FloatEditor
-        | FloatUp | FloatDown | FloatLeft | FloatRight => "Editor",
+        | FloatUp | FloatDown | FloatLeft | FloatRight | EditorPalette => "Editor",
         WaveStyle | SpectrumStyle => "Dibujo",
         EditorWindow | EditorBack => "Ventana del editor",
         RollWindow | RollBack => "Ventana del piano roll",

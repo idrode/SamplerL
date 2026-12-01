@@ -127,6 +127,7 @@ pub enum Action {
     FloatLeft,
     FloatRight,
     WaveStyle,
+    EditorPalette,
     SpectrumStyle,
     MasterViz,
     OpenMenu,
@@ -894,6 +895,12 @@ pub const ACTIONS: &[ActionDef] = &[
         action: Action::WaveStyle,
         name: "Onda: puntos o barras",
         description: "Dibuja la onda de los samples con puntos Braille o con barras de bloques en esta sesión (la de siempre, `[interfaz] onda`)",
+        keys: "",
+    },
+    ActionDef {
+        action: Action::EditorPalette,
+        name: "Paleta del editor: la siguiente",
+        description: "Los colores de sintaxis del editor con la paleta siguiente (oscura, clara, contraste, catppuccin-latte, catppuccin-frappe) en esta sesión, sin reiniciar (la de siempre, `[editor] paleta`)",
         keys: "",
     },
     ActionDef {

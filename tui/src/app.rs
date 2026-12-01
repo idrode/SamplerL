@@ -364,6 +364,12 @@ pub struct App {
     /// (`[interfaz] espectro`) y, en espectrograma, los últimos cuadros.
     master_spectrum: Vec<f32>,
     spectrum_look: crate::viz::master::Look,
+    /// La sintaxis como se pidió (`[editor] paleta`, `fondo`,
+    /// `[colores.sintaxis]`), con cuántos colores y si `NO_COLOR` la
+    /// apaga: para volver a resolverla al cambiar de paleta en la sesión.
+    syntax_config: crate::syntax::SyntaxConfig,
+    syntax_depth: crate::syntax::Depth,
+    syntax_off: bool,
     /// El scope y el espectro del master, pedidos (Alt-M, el menú Ver o su
     /// foco): apagados por defecto, sin coste.
     master_viz: bool,
@@ -638,6 +644,9 @@ impl App {
             viz_spectra: Vec::new(),
             master_spectrum: Vec::new(),
             spectrum_look: Default::default(),
+            syntax_config: Default::default(),
+            syntax_depth: Default::default(),
+            syntax_off: false,
             master_viz: false,
             ui_viz_batches: 0,
             viz_hz: crate::config::DEFAULT_VIZ_HZ,
@@ -821,6 +830,9 @@ impl App {
         self.low_power = config.interface.low_power;
         crate::theme::set_low_power(self.low_power);
         crate::theme::set_wave(config.interface.wave);
+        self.syntax_config = config.syntax.clone();
+        self.syntax_depth = config.syntax_depth;
+        self.syntax_off = config.syntax_off;
         self.bar_marks = config.interface.ruler_marks;
         self.bar_subcell = config.interface.ruler_subcell;
         self.viz_cache.replace(None);
@@ -4291,6 +4303,7 @@ impl App {
                     WaveStyle::Dots => "onda en puntos".into(),
                 };
             }
+            Action::EditorPalette => self.next_editor_palette(),
             Action::SpectrumStyle => {
                 use crate::viz::master::Look;
                 self.spectrum_look = match self.spectrum_look {
@@ -5861,4 +5874,36 @@ pub(crate) fn section_global(status: engine::Status) -> u64 {
     };
     let back = place.bar as u64 * status.bar_steps as u64 + status.step.unwrap_or(0) as u64;
     status.global.saturating_sub(back)
+}
+
+impl App {
+    /// La paleta del editor siguiente a la que hay (en el orden de
+    /// `[editor] paleta`), en esta sesión: vuelve a resolver la sintaxis
+    /// con la misma profundidad, `fondo` y colores sueltos, y la pone en el
+    /// tema del hilo (sin reiniciar; el texto no se vuelve a leer).
+    pub(crate) fn next_editor_palette(&mut self) {
+        use crate::syntax::{PALETTES, SyntaxTheme};
+        let at = PALETTES
+            .iter()
+            .position(|p| p.name == self.syntax_config.palette.name)
+            .unwrap_or(0);
+        self.syntax_config.palette = &PALETTES[(at + 1) % PALETTES.len()];
+        let mut theme = crate::theme::get();
+        theme.syntax = if self.syntax_off {
+            SyntaxTheme::off()
+        } else {
+            SyntaxTheme::build(&self.syntax_config, self.syntax_depth)
+        };
+        crate::theme::set(theme);
+        let name = self.syntax_config.palette.name;
+        self.message = match self.syntax_config.warning() {
+            Some(warning) => format!("paleta del editor: {name} · ⚠ {warning}"),
+            None if !theme.syntax.on => {
+                format!(
+                    "paleta del editor: {name} (sin colores de sintaxis: NO_COLOR o sintaxis = false)"
+                )
+            }
+            None => format!("paleta del editor: {name}"),
+        };
+    }
 }

@@ -526,3 +526,114 @@ fn catppuccin_selection_and_search_use_the_palette() {
     assert_eq!(found.fg, rgb(flavor.crust));
     theme::set(crate::theme::Theme::default());
 }
+
+#[test]
+fn the_editor_palette_changes_live_without_restarting() {
+    use crate::config::Config;
+    use crate::palette::Action;
+    let (_, mut app, _engine) = open("syntax_live_palette", Some(CTP_SONG));
+    // Como al arrancar: la configuración en el tema y en la app.
+    let config = Config::parse(
+        "[editor]\npaleta = \"contraste\"\nsintaxis_colores = \"truecolor\"\n",
+        true,
+        "c",
+    );
+    theme::set(config.theme);
+    app.set_config(&config);
+    let api = |app: &mut App| {
+        let buffer = draw(app, 120, 40);
+        let (x, y) = find(&buffer, "bpm(120)").unwrap();
+        (buffer[(x, y)].fg, buffer[(x + 12, y)].bg)
+    };
+    assert_eq!(
+        api(&mut app),
+        (Color::Rgb(0x5f, 0xff, 0xff), Color::Rgb(0, 0, 0))
+    );
+    // contraste → catppuccin-latte → catppuccin-frappe → oscura.
+    let _ = app.run_action(Action::EditorPalette);
+    assert!(app.view().message.contains("catppuccin-latte"));
+    assert_eq!(
+        api(&mut app),
+        (Color::Rgb(0x1e, 0x66, 0xf5), Color::Rgb(0xef, 0xf1, 0xf5))
+    );
+    let _ = app.run_action(Action::EditorPalette);
+    assert_eq!(
+        api(&mut app),
+        (Color::Rgb(0x8c, 0xaa, 0xee), Color::Rgb(0x30, 0x34, 0x46))
+    );
+    let _ = app.run_action(Action::EditorPalette);
+    assert!(app.view().message.contains("oscura"));
+    assert_eq!(api(&mut app), (Color::Rgb(0x5f, 0xd7, 0xff), Color::Reset));
+    // Los colores del editor vuelven a los de siempre (selección azul).
+    assert_eq!(app.editor.selection_style().bg, Some(Color::LightBlue));
+    // Con `fondo = "terminal"`, pasar a Latte avisa en la interfaz.
+    let config = Config::parse(
+        "[editor]\npaleta = \"contraste\"\nfondo = \"terminal\"\nsintaxis_colores = \"truecolor\"\n",
+        true,
+        "c",
+    );
+    theme::set(config.theme);
+    app.set_config(&config);
+    let _ = app.run_action(Action::EditorPalette);
+    let message = app.view().message;
+    assert!(
+        message.contains("catppuccin-latte") && message.contains('⚠'),
+        "{message}"
+    );
+    assert_eq!(api(&mut app).1, Color::Reset);
+    // Está en Ver › Editor.
+    assert_eq!(
+        crate::menu::submenu_of(Action::EditorPalette),
+        Some("Editor")
+    );
+    theme::set(crate::theme::Theme::default());
+}
+
+#[test]
+fn the_editor_window_paints_catppuccin_like_the_main_one() {
+    use super::split::{editor_window, main_window, pump_until, ui_editor};
+    use crate::palette::Action;
+    for name in ["catppuccin-latte", "catppuccin-frappe"] {
+        let syntax = with_syntax(&ctp(name), Depth::TrueColor);
+        let colors = |buffer: &Buffer| -> Vec<Vec<(Color, Color, Modifier)>> {
+            CTP_SONG
+                .lines()
+                .filter(|l| !l.is_empty())
+                .map(|line| {
+                    let (x, y) = find(buffer, line).unwrap();
+                    (0..line.chars().count() as u16 + 4)
+                        .map(|dx| &buffer[(x + dx, y)])
+                        .filter(|c| !c.modifier.contains(Modifier::REVERSED))
+                        .map(|c| (c.fg, c.bg, c.modifier))
+                        .collect()
+                })
+                .collect()
+        };
+        let (_, mut app, _engine) = open("syntax_ctp_same_main", Some(CTP_SONG));
+        app.editor.move_cursor(ratatui_textarea::CursorMove::Bottom);
+        let in_main = colors(&draw(&mut app, 140, 40));
+        let path = fixture("syntax_ctp_same_window", Some(CTP_SONG));
+        let (mut main, _engine) = main_window(&path, None);
+        let (mut editor, _idle) = editor_window(&path);
+        pump_until(&mut main, &mut editor, |_, e| e.text_for_test() == CTP_SONG);
+        editor
+            .editor
+            .move_cursor(ratatui_textarea::CursorMove::Bottom);
+        let in_window = colors(&ui_editor(&mut editor, 140, 30));
+        assert_eq!(in_main, in_window, "{name}");
+        assert!(
+            in_window[1]
+                .iter()
+                .any(|(_, bg, _)| Some(*bg) == syntax.base.bg),
+            "{name}"
+        );
+        // La acción se hace en la propia ventana (no va a la principal).
+        let _ = editor.run_action(Action::EditorPalette);
+        assert!(
+            editor.view().message.contains("paleta del editor"),
+            "{}",
+            editor.view().message
+        );
+    }
+    theme::set(crate::theme::Theme::default());
+}
