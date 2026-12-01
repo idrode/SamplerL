@@ -87,3 +87,167 @@ fn notation_inside_strings_is_painted_as_the_reader_says() {
     assert_eq!(buffer[(x + 1, y)].fg, color(Class::String));
     theme::set(crate::theme::Theme::default());
 }
+
+#[test]
+fn layers_above_the_syntax_color_win() {
+    let syntax = with_syntax(&SyntaxConfig::default(), Depth::TrueColor);
+    let color = |class: Class| syntax.style(class).fg.unwrap();
+    let (_, mut app, mut engine) = open("syntax_layers", Some(SONG));
+    // Lo que suena: el «1» de drums y la «x» de kick en el paso 0.
+    offline::render(&mut engine, 100, 2);
+    app.tick();
+    // La selección cubre `bpm(120)` y el principio de la línea de drums.
+    app.editor.move_cursor(ratatui_textarea::CursorMove::Top);
+    app.editor.start_selection();
+    app.editor
+        .move_cursor(ratatui_textarea::CursorMove::Jump(2, 30));
+    let buffer = draw(&mut app, 120, 40);
+    let selection_bg = app.editor.selection_style().bg.unwrap();
+    let (x, y) = find(&buffer, "bpm(120)").unwrap();
+    // El fondo de la selección; el color del texto, si se lee sobre él
+    // (el amarillo del número, sí; el celeste de la API, no).
+    assert_eq!(buffer[(x, y)].bg, selection_bg);
+    assert_eq!(buffer[(x + 4, y)].fg, color(Class::Number));
+    assert_ne!(buffer[(x, y)].fg, color(Class::Api));
+    // El «1» de drums suena, pero está seleccionado: manda la selección.
+    let (dx, dy) = find(&buffer, "steps(\"1").unwrap();
+    let one = (dx + 7, dy);
+    assert_eq!(buffer[one].bg, selection_bg);
+    // La «x» de kick suena y no está seleccionada: su color de pista, con
+    // el texto en negro (la pista seleccionada es la primera; esta, apagada
+    // y con el color de sintaxis).
+    let (kx, ky) = find(&buffer, "steps(\"x").unwrap();
+    let x_cell = &buffer[(kx + 7, ky)];
+    assert_eq!(x_cell.bg, theme::get().highlight_dim[1]);
+    assert_eq!(x_cell.fg, color(Class::Slice));
+    // El cursor, invertido y sin color de sintaxis.
+    let cursor = app.editor.cursor();
+    assert_eq!(cursor, (2, 30));
+
+    // La búsqueda: negro sobre su fondo, sin color de sintaxis.
+    app.editor.cancel_selection();
+    app.editor.set_search_pattern("amen").unwrap();
+    let buffer = draw(&mut app, 120, 40);
+    let (x, y) = find(&buffer, "local amen").unwrap();
+    assert_eq!(buffer[(x + 6, y)].fg, Color::Black);
+    assert_eq!(buffer[(x + 6, y)].bg, crate::ui::warning_color());
+    // Lo de al lado, con el suyo.
+    assert_eq!(buffer[(x, y)].fg, color(Class::Keyword));
+    theme::set(crate::theme::Theme::default());
+}
+
+#[test]
+fn vim_search_shows_over_the_syntax_colors() {
+    with_syntax(&SyntaxConfig::default(), Depth::Colors256);
+    let (_, mut app, _engine) = open("syntax_vim", Some(SONG));
+    app.set_config(&{
+        let mut c = crate::config::Config::parse("[editor]\nmodo = \"vim\"\n", false, "c.toml");
+        c.theme = theme::get();
+        c
+    });
+    for c in "/slice\n".chars() {
+        let input = if c == '\n' {
+            Input {
+                key: Key::Enter,
+                ..Input::default()
+            }
+        } else {
+            key(c)
+        };
+        app.handle(input);
+    }
+    let buffer = draw(&mut app, 120, 40);
+    let (x, y) = find(&buffer, "slice(2)").unwrap();
+    // El primero es el cursor (invertido); los demás, de la búsqueda.
+    assert!(buffer[(x, y)].modifier.contains(Modifier::REVERSED));
+    assert_eq!(buffer[(x + 1, y)].fg, Color::Black);
+    assert_eq!(buffer[(x + 1, y)].bg, crate::ui::warning_color());
+    // El resto del texto, con sus colores.
+    let (bx, by) = find(&buffer, "bpm(120)").unwrap();
+    assert_eq!(buffer[(bx, by)].fg, Color::Indexed(81));
+    theme::set(crate::theme::Theme::default());
+}
+
+#[test]
+fn every_color_depth_and_ascii() {
+    let song = "bpm(120) -- tempo\nbpm(121)\n";
+    for (depth, api, comment) in [
+        (
+            Depth::TrueColor,
+            Color::Rgb(0x5f, 0xd7, 0xff),
+            Color::Rgb(0x8a, 0x8a, 0x8a),
+        ),
+        (Depth::Colors256, Color::Indexed(81), Color::Indexed(245)),
+        (Depth::Colors16, Color::LightCyan, Color::DarkGray),
+    ] {
+        with_syntax(&SyntaxConfig::default(), depth);
+        let (_, mut app, _engine) = open("syntax_depth", Some(song));
+        app.editor.move_cursor(ratatui_textarea::CursorMove::Bottom);
+        let buffer = draw(&mut app, 120, 40);
+        let (x, y) = find(&buffer, "bpm(120)").unwrap();
+        assert_eq!(buffer[(x, y)].fg, api, "{depth:?}");
+        assert_eq!(buffer[(x + 9, y)].fg, comment, "{depth:?}");
+        // En 16 colores, la API en negrita (se distingue de las demás
+        // funciones aunque el color se parezca).
+        assert_eq!(
+            buffer[(x, y)].modifier.contains(Modifier::BOLD),
+            depth == Depth::Colors16
+        );
+    }
+    // En ASCII: sin colores de sintaxis, y lo demás igual.
+    with_syntax(&SyntaxConfig::default(), Depth::Colors256);
+    theme::set_ascii(true);
+    let (_, mut app, _engine) = open("syntax_ascii", Some(song));
+    app.editor.move_cursor(ratatui_textarea::CursorMove::Bottom);
+    let buffer = draw(&mut app, 120, 40);
+    theme::set_ascii(false);
+    let (x, y) = find(&buffer, "bpm(120)").unwrap();
+    assert_eq!(buffer[(x, y)].fg, Color::Reset);
+    assert_eq!(buffer[(x + 4, y)].fg, Color::Reset);
+    // La paleta clara pinta su fondo en el editor.
+    let light = SyntaxConfig {
+        palette: crate::syntax::palette("clara").unwrap(),
+        ..SyntaxConfig::default()
+    };
+    with_syntax(&light, Depth::TrueColor);
+    let (_, mut app, _engine) = open("syntax_light", Some(song));
+    let buffer = draw(&mut app, 120, 40);
+    let (x, y) = find(&buffer, "bpm(120)").unwrap();
+    assert_eq!(buffer[(x + 12, y)].bg, Color::Rgb(0xfa, 0xfa, 0xfa));
+    assert_eq!(buffer[(x + 12, y)].fg, Color::Rgb(0x6c, 0x6c, 0x6c));
+    theme::set(crate::theme::Theme::default());
+}
+
+#[test]
+fn a_panic_while_painting_turns_the_syntax_off_and_nothing_else() {
+    with_syntax(&SyntaxConfig::default(), Depth::Colors256);
+    let (_, mut app, _engine) = open("syntax_panic", Some(SONG));
+    app.syntax.broken = Some("prueba".into());
+    let buffer = draw(&mut app, 120, 40);
+    let (x, y) = find(&buffer, "bpm(120)").unwrap();
+    assert_eq!(buffer[(x, y)].fg, Color::Reset);
+    theme::set(crate::theme::Theme::default());
+}
+
+#[test]
+fn wide_characters_and_tabs_keep_the_colors_in_place() {
+    with_syntax(&SyntaxConfig::default(), Depth::Colors256);
+    let song = "local s = \"漢字🎵\" -- ok\n\tbpm(120)\n";
+    let (_, mut app, _engine) = open("syntax_wide", Some(song));
+    app.editor.move_cursor(ratatui_textarea::CursorMove::Bottom);
+    let buffer = draw(&mut app, 120, 40);
+    let syntax = theme::get().syntax;
+    let (x, y) = find(&buffer, "-- ok").unwrap();
+    assert_eq!(buffer[(x, y)].fg, syntax.style(Class::Comment).fg.unwrap());
+    assert_eq!(
+        buffer[(x + 4, y)].fg,
+        syntax.style(Class::Comment).fg.unwrap()
+    );
+    let (x, y) = find(&buffer, "bpm(120)").unwrap();
+    assert_eq!(buffer[(x, y)].fg, Color::Indexed(81));
+    assert_eq!(
+        buffer[(x + 4, y)].fg,
+        syntax.style(Class::Number).fg.unwrap()
+    );
+    theme::set(crate::theme::Theme::default());
+}
