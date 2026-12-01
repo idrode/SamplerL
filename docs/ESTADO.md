@@ -6269,6 +6269,83 @@ El código del editor se pinta según una paleta: palabras clave, símbolos, nú
 - Saber las funciones propias que tapan una global de la API (una pasada por el texto entero tras una pausa, como el linter, que la caché podría consultar).
 - Colores para las etiquetas de corte que sí existen frente a las que no (con las etiquetas de la última carga, como el diagnóstico).
 
+## Onda en puntos otra vez y paletas Catppuccin
+
+Pedido por el usuario, como continuación (sin fase propia), en dos tareas
+independientes: la onda de los samples otra vez en puntos Braille (con las
+barras como alternativa) y dos paletas de sintaxis nuevas para el editor,
+`catppuccin-latte` y `catppuccin-frappe`.
+
+### Inventario (antes de empezar)
+
+**La onda.**
+
+- **Hoy se dibuja solo en barras.** `ui::draw_wave` (panel del sample y
+  panel grande sin editor, `SamplePanel` y `BigSamplePanel`) y
+  `ui::draw_waveform` (vista previa del explorador, `files_panel.rs`, y la
+  de la ventana sin editor, `screen.rs`) usan `ui::wave_bar`: una barra por
+  columna, del mínimo al máximo de su trozo, con octavos de celda en los
+  bordes. Encima: la cobertura de cortes (`coverage`/`coverage_color`:
+  apagado en un hueco, el color de los avisos en un solape), la marca de
+  cada corte (`│` en `slice_color`), el corte que suena en el acento, los
+  números con etiqueta y los finales sueltos `]` (`slice_numbers`,
+  `slice_end_column`), la fila de ms del panel grande, el zoom
+  (`shown`/`shown_fraction`, `TrackView::window`) y el título con huecos y
+  solapes (`sample_title`, `gaps_and_overlaps`). La geometría para el
+  ratón es `ui::WaveLayout::hit` y no depende del dibujo.
+- **Historia** (`git log -S Braille -- tui/src`): `0e1090e` (paso 6b) la
+  dibujó en Braille; `b104f1e` la pasó a barras de bloques; `9711b24` la
+  volvió a poner en puntos (`ui::wave_dots`, `draw_wave_dots`,
+  `MARK_DOTS`, `theme::wave_dots`/`set_wave_bars`, `[interfaz] onda`,
+  acción «Onda: puntos o barras» en Ver › Dibujo) con las barras como
+  alternativa; `a16d200` hizo que `bajo_consumo` la dejara en barras
+  (`theme::wave_dots` miraba `LOW_POWER`); y `ccdf35a` («Onda del sample
+  otra vez en barras») quitó el modo de puntos, la clave, la acción y el
+  submenú Dibujo. Lo construido después en la onda (cortes independientes
+  con huecos, solapes y `]`, el aviso del borde) solo existe en la rama de
+  barras.
+- **`[interfaz] onda`**: ya no existe; `Config::parse` la lee como clave
+  retirada y avisa («onda ya no existe ... se ignora»), con un test.
+- **`bajo_consumo` y la onda**: hoy nada (siempre son barras). Apaga el
+  Braille del scope y de las ruedas (`theme::plain_viz`).
+- **Coste**: el resumen (`model::Waveform`, 2048 pares mín/máx) se calcula
+  una vez por sample (`App::waveforms`, por el puntero del `Arc<Sample>`)
+  y otra por zoom (`App::zoom_cache`); los dos viajan en `Arc<Waveform>`,
+  así que entre cuadros su dirección no cambia. Cada cuadro recorre el
+  resumen columna a columna (`Waveform::range`).
+
+**El resaltado de sintaxis.**
+
+- **Paletas** (`tui/src/syntax.rs`, `PALETTES`): `oscura` (por defecto,
+  sin fondo propio), `clara` (`#fafafa`/`#262626`) y `contraste`
+  (negro/blanco). Cada `Palette` tiene nombre, descripción, `reference`
+  (el fondo contra el que se mide), `background`/`text` (lo que pinta en
+  el editor; `None`, los de la terminal), `min_contrast` y un `Paint`
+  (RGB y equivalente de 16 colores) por cada una de las 23 clases de
+  `script::syntax::Class`. `[editor] paleta` elige por nombre
+  (`syntax::palette`); `[colores.sintaxis]` pisa clases sueltas y
+  `fondo`/`texto`; todo se resuelve una vez en `Config::resolve_syntax`
+  a un `SyntaxTheme` (un `Style` por clase y el `base` del editor) que va
+  dentro del `Theme` del hilo.
+- **Contraste**: `every_palette_color_reads_on_its_background`
+  (`tui/src/syntax/tests.rs`): cada color, en truecolor y degradado a 256
+  (`theme::downgrade`), a `min_contrast` o más sobre `reference`, con
+  `theme::contrast` (WCAG 2). Y `the_important_classes_stay_apart_in_16_colors`.
+- **Capas** (`ui::draw_editor`): el widget pinta texto, cursor
+  (`REVERSED`), selección (`LightBlue` de fondo), búsqueda (negro sobre
+  `aviso`), línea actual (subrayada) y números (`tenue`), sobre
+  `editor.set_style(base)`; después, `App::paint_syntax` pone el color del
+  texto saltando cursor, selección y búsqueda (`syntax::Above`), y encima,
+  con `syntax::set_style_below`, la pareja del paréntesis, el fondo de la
+  línea del error, el subrayado del linter y lo que suena
+  (`highlight_style`); al final, el número que se ajusta.
+- **Lo que falta para las paletas nuevas**: no hay forma de cambiar de
+  paleta en caliente (ni acción ni menú: solo `config.toml` al arrancar,
+  y no hay recarga de la configuración); el número de línea, la línea
+  actual, la selección y el cursor no dependen de la paleta; y el fondo
+  de la paleta solo lo pone el `base` del widget (falta comprobar que
+  cubre el margen y las líneas vacías).
+
 ## Audio de prueba y problemas conocidos
 
 - **Audio de prueba repetible**: `scripts/render-demo.sh [entrada.wav]` renderiza `renders/demo.wav` sin usar la salida de audio. Sin argumento genera antes `renders/synth_break.wav` con `cargo run -p engine --example synth_break` (break sintético determinista: 8 golpes en corcheas a 140 BPM, 44,1 kHz). Variables: `PATTERN`, `SLICES`, `BPM`, `BARS`, `MIN_GAP` (ms), `DETECTOR` (`flux`|`energy`). `renders/` está en `.gitignore`. Para escucharlo: `scp <laptop>:~/sampler/renders/demo.wav .`
