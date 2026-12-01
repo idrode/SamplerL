@@ -882,9 +882,42 @@ impl Lexer<'_, '_> {
     }
 
     /// Los pasos de una cadena con notación (`cols`: su texto, sin las
-    /// comillas): de momento, como cadena.
-    fn notation(&mut self, cols: Range<usize>, _kind: Notation) {
-        self.push(cols, Class::String);
+    /// comillas). Un paso que el lector de la notación no acepta se pinta
+    /// como cadena.
+    fn notation(&mut self, cols: Range<usize>, kind: Notation) {
+        let text: String = self.chars[cols.clone()].iter().collect();
+        let chars = &self.chars[cols.clone()];
+        let mut spans = Vec::new();
+        let mut last = 0;
+        for (a, b) in engine::notation::step_tokens(&text) {
+            let (a, b) = (a.min(chars.len()), b.min(chars.len()));
+            if a >= b {
+                continue;
+            }
+            spans.push(Span {
+                cols: last..a,
+                class: Class::String,
+            });
+            let token: String = chars[a..b].iter().collect();
+            if valid_step(&token, kind) {
+                step_spans(&chars[a..b], a, kind, &mut spans);
+            } else {
+                spans.push(Span {
+                    cols: a..b,
+                    class: Class::String,
+                });
+            }
+            last = b;
+        }
+        spans.push(Span {
+            cols: last..chars.len(),
+            class: Class::String,
+        });
+        for span in spans {
+            // Los espacios de la cadena, de la cadena.
+            let shifted = cols.start + span.cols.start..cols.start + span.cols.end;
+            self.push(shifted, span.class);
+        }
     }
 }
 
@@ -912,6 +945,169 @@ fn valid_number(text: &str) -> bool {
     text.chars()
         .all(|c| c.is_ascii_digit() || matches!(c, '.' | 'e' | 'E' | '+' | '-'))
         && text.parse::<f64>().is_ok()
+}
+
+/// Si el lector de la notación acepta un paso. Con una etiqueta de corte
+/// (que aquí no se sabe si existe) se lee como el corte 1.
+fn valid_step(token: &str, kind: Notation) -> bool {
+    use engine::notation::{StepBraces, WrittenFx};
+    match kind {
+        Notation::Steps => {
+            let replaced;
+            let token = match engine::notation::split_label(token) {
+                Some((_, rest)) => {
+                    replaced = format!("1{rest}");
+                    replaced.as_str()
+                }
+                None => token,
+            };
+            // Las llaves: su forma la lee el lector; qué efectos hay, la
+            // carga (y el diagnóstico en vivo).
+            let any = |_: &[WrittenFx]| Ok(StepBraces::Mod(0, None));
+            engine::notation::parse_step_with(token, &[], Some(&any)).is_ok()
+        }
+        Notation::Melody => {
+            let key = crate::patterns::Key {
+                tonic: 0,
+                intervals: &[0, 2, 4, 5, 7, 9, 11],
+            };
+            crate::patterns::note_step(token, None, Some(key)).is_ok()
+        }
+    }
+}
+
+/// Caracteres que empiezan un sufijo de un paso.
+fn suffix_start(chars: &[char], k: usize) -> bool {
+    match chars[k] {
+        '\'' | '^' | '%' | '@' | '~' | '!' | '/' | '{' => true,
+        'r' => chars.get(k + 1).is_some_and(char::is_ascii_digit),
+        _ => false,
+    }
+}
+
+/// Los trozos de un paso que se lee bien (`offset`: dónde empieza en la
+/// cadena).
+fn step_spans(chars: &[char], offset: usize, kind: Notation, out: &mut Vec<Span>) {
+    let mut push = |a: usize, b: usize, class: Class| {
+        if a < b {
+            out.push(Span {
+                cols: offset + a..offset + b,
+                class,
+            });
+        }
+    };
+    if chars == ['.'] {
+        push(0, 1, Class::Rest);
+        return;
+    }
+    if chars == ['_'] {
+        push(0, 1, Class::Legato);
+        return;
+    }
+    let mut k = 0;
+    match kind {
+        Notation::Steps => {
+            let digits = chars.iter().take_while(|c| c.is_ascii_digit()).count();
+            if digits > 0 {
+                k = digits;
+            } else {
+                let text: String = chars.iter().collect();
+                if let Some((label, _)) = engine::notation::split_label(&text) {
+                    k = label.chars().count();
+                }
+            }
+            push(0, k, Class::Slice);
+        }
+        Notation::Melody => {
+            while k < chars.len() && !suffix_start(chars, k) {
+                let start = k;
+                if chars[k] == '+' {
+                    k += 1;
+                    push(start, k, Class::Modifier);
+                    continue;
+                }
+                while k < chars.len() && chars[k] != '+' && !suffix_start(chars, k) {
+                    k += 1;
+                }
+                push(start, k, Class::Note);
+            }
+        }
+    }
+    while k < chars.len() {
+        let start = k;
+        match chars[k] {
+            '{' => {
+                let end = chars[k..]
+                    .iter()
+                    .position(|&c| c == '}')
+                    .map_or(chars.len(), |p| k + p + 1);
+                braces_spans(&chars[k..end], k, &mut push);
+                k = end;
+            }
+            '!' => {
+                k += 1;
+                push(start, k, Class::Accent);
+            }
+            '/' => {
+                k += 1;
+                push(start, k, Class::Legato);
+            }
+            _ => {
+                k += 1;
+                while k < chars.len()
+                    && (chars[k].is_ascii_digit() || matches!(chars[k], '.' | '-'))
+                {
+                    k += 1;
+                }
+                push(start, k, Class::Modifier);
+            }
+        }
+    }
+}
+
+/// Unas llaves de efectos de un paso: el efecto y la puntuación, de
+/// efecto; las claves que el registro conoce, de parámetro; los valores
+/// numéricos, de número. `base`: dónde empiezan en el paso.
+fn braces_spans(chars: &[char], base: usize, push: &mut impl FnMut(usize, usize, Class)) {
+    let mut k = 0;
+    let mut first = true;
+    while k < chars.len() {
+        let c = chars[k];
+        let start = k;
+        if c.is_ascii_alphabetic() || c == '_' {
+            while k < chars.len() && (chars[k].is_ascii_alphanumeric() || chars[k] == '_') {
+                k += 1;
+            }
+            let word: String = chars[start..k].iter().collect();
+            let is_key = chars[k..].iter().find(|c| !c.is_whitespace()) == Some(&'=');
+            let class = if !first && is_key && is_api_param(&word) {
+                Class::Param
+            } else {
+                Class::StepFx
+            };
+            push(base + start, base + k, class);
+            continue;
+        }
+        if c.is_ascii_digit()
+            || ((c == '-' || c == '.') && chars.get(k + 1).is_some_and(char::is_ascii_digit))
+        {
+            k += 1;
+            while k < chars.len()
+                && (chars[k].is_ascii_digit() || matches!(chars[k], '.' | '>' | ':' | '/' | '-'))
+            {
+                k += 1;
+            }
+            push(base + start, base + k, Class::Number);
+            continue;
+        }
+        if c == ',' {
+            first = false;
+        }
+        k += 1;
+        if !c.is_whitespace() {
+            push(base + start, base + k, Class::StepFx);
+        }
+    }
 }
 
 #[cfg(test)]

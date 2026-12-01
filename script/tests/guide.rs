@@ -500,12 +500,14 @@ fn every_tutorial_step_links_to_the_guide_and_back() {
 }
 
 /// El resaltado de sintaxis lee todos los scripts que funcionan sin nada
-/// que Lua no entienda y sin trozos vacíos ni que se pisen.
+/// que Lua no entienda, sin trozos vacíos ni que se pisen, y con la
+/// notación de `steps`/`melody` reconocida.
 #[test]
 fn the_highlighter_reads_every_working_script() {
     use script::syntax::{Class, spans};
     let scripts = working_scripts();
     let mut found = Vec::new();
+    let mut notation = 0;
     for (name, source) in &scripts {
         let lines: Vec<&str> = source.lines().collect();
         for (row, (line, spans)) in lines.iter().zip(spans(&lines)).enumerate() {
@@ -519,9 +521,13 @@ fn the_highlighter_reads_every_working_script() {
                 if s.class == Class::Invalid {
                     found.push(format!("{name}:{}: «{text}» inválido", row + 1));
                 }
+                if matches!(s.class, Class::Slice | Class::Note) {
+                    notation += 1;
+                }
                 end = s.cols.end;
             }
         }
     }
     assert!(found.is_empty(), "{}", found.join("\n"));
+    assert!(notation > 1000, "solo {notation} trozos de notación");
 }

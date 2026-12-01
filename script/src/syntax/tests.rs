@@ -200,6 +200,58 @@ fn api_from_the_registry_and_not_own_functions() {
 }
 
 #[test]
+fn notation_in_steps_and_melody_strings() {
+    let text = "track(\"d\", amen):steps(\"1 . 3'@0.5 kick!/ _ x{lp=800,q=4} 0 2r4 ~\")";
+    let p = pieces(text);
+    let find = |piece: &str| p.iter().find(|(t, _)| t == piece).map(|(_, c)| *c);
+    assert_eq!(find("1"), Some(Class::Slice));
+    assert_eq!(find("."), Some(Class::Rest));
+    assert_eq!(find("3"), Some(Class::Slice));
+    assert_eq!(find("'"), Some(Class::Modifier));
+    assert_eq!(find("@0.5"), Some(Class::Modifier));
+    assert_eq!(find("kick"), Some(Class::Slice));
+    assert_eq!(find("!"), Some(Class::Accent));
+    assert_eq!(find("/"), Some(Class::Legato));
+    assert_eq!(find("_"), Some(Class::Legato));
+    assert_eq!(find("x"), Some(Class::Slice));
+    assert_eq!(find("lp"), Some(Class::StepFx));
+    assert_eq!(find("800"), Some(Class::Number));
+    assert_eq!(find("q"), Some(Class::Param));
+    assert_eq!(find("{"), Some(Class::StepFx));
+    assert_eq!(find("r4"), Some(Class::Modifier));
+    // Lo que el lector no acepta (el corte 0, `~` sin número), de cadena.
+    assert_eq!(find("0"), Some(Class::String));
+    assert_eq!(find("~"), Some(Class::String));
+    assert_eq!(find("\""), Some(Class::String));
+
+    let text = "track(\"b\", sh101{}):melody(\"c3 eb2! . c+e+g _ 5 h2\")";
+    let p = pieces(text);
+    let find = |piece: &str| p.iter().find(|(t, _)| t == piece).map(|(_, c)| *c);
+    assert_eq!(find("c3"), Some(Class::Note));
+    assert_eq!(find("eb2"), Some(Class::Note));
+    assert_eq!(find("!"), Some(Class::Accent));
+    assert_eq!(find("+"), Some(Class::Modifier));
+    assert_eq!(find("g"), Some(Class::Note));
+    assert_eq!(find("5"), Some(Class::Note));
+    // `h2` no es una nota.
+    assert_eq!(find("h2"), Some(Class::String));
+
+    // Una cadena que no es notación es una cadena entera.
+    assert_eq!(
+        class_of("sample(\"1 . 3 .\")", "\"1 . 3 .\""),
+        Some(Class::String)
+    );
+    // También con la llamada partida entre líneas y en `every`.
+    let text = "t:steps(\n  \"1 . . .\")";
+    assert_eq!(class_of(text, "1"), Some(Class::Slice));
+    let text = "every(4, function(c) c:steps \"x . . .\" end)";
+    assert_eq!(class_of(text, "x"), Some(Class::Slice));
+    // Generadores con notación.
+    assert_eq!(class_of("rotate(\"1 . 2 .\", 1)", "2"), Some(Class::Slice));
+    assert_eq!(class_of("arp(\"c3 e3 g3\")", "e3"), Some(Class::Note));
+}
+
+#[test]
 fn state_crosses_lines() {
     let lines = ["x = [[", "dentro", "]] y = 1"];
     let mut state = State::default();
