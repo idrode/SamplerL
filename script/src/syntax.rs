@@ -105,6 +105,11 @@ impl Class {
         Class::Invalid,
     ];
 
+    /// Su posición en [`Class::ALL`].
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
     /// Su clave en `[colores.sintaxis]`.
     pub fn key(self) -> &'static str {
         match self {

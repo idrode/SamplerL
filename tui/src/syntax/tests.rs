@@ -388,3 +388,122 @@ fn columns_follow_wide_characters_and_tabs() {
     assert_eq!(view.cells(&lines, 0, &(0..1)), None);
     assert_eq!(view.cells(&lines, 0, &(3..4)), Some(Rect::new(12, 5, 1, 1)));
 }
+
+/// Lo que cuesta el resaltado: poner la caché al día y pintar una vista de
+/// 200×50 tras una pulsación, en reposo (nada cambia), en frío y con un
+/// archivo grande. Solo con `--release`:
+/// `cargo test --release -p tui medida_del_resaltado -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn medida_del_resaltado() {
+    use std::time::Instant;
+    let song = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../scripts/consumo/larga.lua"
+    ))
+    .unwrap();
+    let base: Vec<String> = song.lines().map(String::from).collect();
+    let syntax = SyntaxTheme::build(&SyntaxConfig::default(), Depth::TrueColor);
+    let view = |top: usize| TextView {
+        area: Rect::new(0, 0, 200, 50),
+        top,
+        left: 0,
+        numbers: 5,
+        tab: 4,
+    };
+    let above = Above::default();
+    // Mediana en µs de `runs` vueltas de `f`.
+    let median = |runs: usize, f: &mut dyn FnMut()| {
+        let mut times: Vec<f64> = (0..runs)
+            .map(|_| {
+                let t = Instant::now();
+                f();
+                t.elapsed().as_secs_f64() * 1e6
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        times[runs / 2]
+    };
+    let mut buf = Buffer::empty(Rect::new(0, 0, 200, 50));
+    let mut frame = |cache: &mut Cache, lines: &[String], top: usize| {
+        let v = view(top);
+        cache.update(lines, top..top + 50 + 16);
+        paint(&mut buf, &v, lines, cache, &above, &syntax);
+        std::hint::black_box(&buf);
+    };
+    let mut report = Vec::new();
+    for (name, lines, top) in [
+        ("canción de 120 líneas", base.clone(), 40usize),
+        ("5000 líneas, arriba", repeat(&base, 5000), 0),
+        ("5000 líneas, abajo", repeat(&base, 5000), 4950),
+    ] {
+        // En frío: la primera vez (con todo lo de arriba sin leer).
+        let cold = median(9, &mut || {
+            let mut cache = Cache::default();
+            frame(&mut cache, &lines, top);
+        });
+        let mut cache = Cache::default();
+        frame(&mut cache, &lines, top);
+        // En reposo: nada cambia (lo que cuesta un cuadro mientras suena).
+        let idle = median(201, &mut || frame(&mut cache, &lines, top));
+        // Una pulsación: una letra más en una línea a la vista.
+        let row = top + 20;
+        let mut edited = lines.clone();
+        let mut n = 0;
+        let key = median(201, &mut || {
+            n += 1;
+            edited[row].push(if n % 2 == 0 { 'a' } else { ' ' });
+            frame(&mut cache, &edited, top);
+        });
+        // Abrir un comentario de bloque arriba de la vista: todo lo que se
+        // ve cambia de estado.
+        let mut opened = lines.clone();
+        let mut toggle = false;
+        let block = median(51, &mut || {
+            toggle = !toggle;
+            opened[top] = if toggle {
+                format!("{} --[[", lines[top])
+            } else {
+                lines[top].clone()
+            };
+            frame(&mut cache, &opened, top);
+        });
+        report.push(format!(
+            "{name}: en frío {cold:.0} µs, en reposo {idle:.1} µs, pulsación {key:.1} µs, abrir un comentario de bloque {block:.0} µs"
+        ));
+    }
+    // Por separado, en la canción: poner al día sin cambios y pintar.
+    let mut cache = Cache::default();
+    cache.update(&base, 40..106);
+    let update = median(201, &mut || {
+        std::hint::black_box(cache.update(&base, 40..106));
+    });
+    let mut buf2 = Buffer::empty(Rect::new(0, 0, 200, 50));
+    let painted = median(201, &mut || {
+        paint(&mut buf2, &view(40), &base, &cache, &above, &syntax);
+    });
+    report.push(format!(
+        "canción, por separado: poner al día sin cambios {update:.1} µs, pintar 50 líneas {painted:.1} µs"
+    ));
+    // Una línea de 1 MB a la vista.
+    let mut huge = base.clone();
+    huge[10] = format!("local x = \"{}\"", "a ".repeat(500_000));
+    let mut cache = Cache::default();
+    let cold = median(5, &mut || {
+        cache = Cache::default();
+        frame(&mut cache, &huge, 0);
+    });
+    let key = median(51, &mut || {
+        huge[12].push('x');
+        frame(&mut cache, &huge, 0);
+    });
+    report.push(format!(
+        "una línea de 1 MB: en frío {cold:.0} µs, pulsación en otra línea {key:.1} µs"
+    ));
+    println!("{}", report.join("\n"));
+}
+
+/// `base` repetido hasta `rows` líneas.
+fn repeat(base: &[String], rows: usize) -> Vec<String> {
+    base.iter().cycle().take(rows).cloned().collect()
+}

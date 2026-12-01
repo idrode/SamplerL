@@ -438,3 +438,10 @@ fn the_param_tables_list_every_table_of_the_registry() {
     assert!(is_api_param("ratio"));
     assert!(!is_api_param("cosa_que_no_existe"));
 }
+
+#[test]
+fn the_index_is_the_position_in_all() {
+    for (i, class) in Class::ALL.iter().enumerate() {
+        assert_eq!(class.index(), i);
+    }
+}

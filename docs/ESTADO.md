@@ -5962,6 +5962,35 @@ El código del editor se pinta según una paleta: palabras clave, símbolos, nú
 - **Ancho de los caracteres**: el color va donde el widget dibuja cada carácter: `syntax::columns` mide con `unicode-width` (la misma función que usa `ratatui-textarea`) y expande los tabuladores a su `tab_length`; `TextView::cells` pasa columnas de caracteres a celdas teniendo en cuenta que los números de línea también se desplazan con la vista. Las demás capas (lo que suena, la pareja, el linter, las guías, el número que se ajusta) usan ahora la misma cuenta: antes, un carácter ancho o un tabulador las desplazaba. `unicode-width` pasa a ser dependencia directa de `tui` en la misma versión que ya estaba en `Cargo.lock` (0.2.2, la de ratatui y ratatui-textarea): no entra ningún crate nuevo.
 - **Tests** (`tui/src/tests/syntax.rs`): cada clase con su color en el editor dibujado; la notación como dice el lector; selección (fondo de la selección, el color del número que se lee encima y el de la API que no), lo que suena bajo la selección (manda la selección) y fuera de ella (fondo apagado de la pista con el color de la notación), búsqueda; búsqueda de vim; truecolor, 256, 16 y ASCII; la paleta clara con su fondo; caracteres anchos y tabuladores; y el pánico.
 
+### Caché incremental y rendimiento
+
+- **La caché** (`syntax::Cache`): por línea, su texto, el estado con que se leyó, el de salida y sus trozos (si se pidieron). `update(líneas, vista)` primero mira si las líneas hasta la última a la vista son las mismas (sin cambios no hace nada más: 0,8 µs con 120 líneas); si no, alinea lo igual al principio y al final del texto (insertar o borrar líneas no obliga a releer las de debajo) y deja sin leer las del medio; después recorre hasta la última a la vista: una línea se reutiliza si su texto y su estado de entrada son los de antes; si no, se vuelve a leer, y en cuanto una línea leída deja el mismo estado de salida que tenía, las de debajo se reutilizan solas. Las de arriba que no se ven se leen sin trozos (solo el estado); las de debajo de la vista (más 16 de margen), nada. Escribir una comilla sin cerrar no cambia el estado de la línea (acaba en ella), así que solo se relee esa línea; abrir `--[[` relee hasta su `]]` o hasta el final de lo que se ve.
+- **Test de propiedades** (`incremental_reading_equals_reading_everything_again`, sin dependencias: un xorshift con semilla fija, 300 textos con 20 ediciones al azar cada uno —insertar, borrar o cambiar trozos con comillas, corchetes largos, `\\`, saltos de línea, CJK, tabuladores— y una vista al azar, con tope de 3 s): los trozos de la caché son siempre los de leer el texto entero de nuevo. Y `the_cache_reads_only_what_changed` cuenta las líneas leídas en cada caso.
+- **El pintado** (`syntax::paint`): por cada línea a la vista, sus columnas en pantalla (un vector que se reutiliza) y, por cada trozo con estilo, el color en sus celdas. Se hace en cada cuadro dibujado (ratatui vuelve a dibujar el búfer entero), pero en reposo la interfaz no dibuja (lo de antes, sin cambios) y lo que cuesta es poco: 21 µs con 50 líneas de 200 columnas.
+- **Medido** (release, x86_64, i7 de la laptop; `cargo test --release -p tui medida_del_resaltado -- --ignored --nocapture`, una vista de 200×50, mediana):
+
+  | Texto | En frío | Cuadro sin cambios | Pulsación | Abrir `--[[` encima de la vista |
+  |---|---|---|---|---|
+  | canción de 120 líneas (`scripts/consumo/larga.lua`) | 117 µs | 21 µs | 26 µs | 22 µs |
+  | 5000 líneas, vista arriba | 347 µs | 21 µs | 56 µs | 48 µs |
+  | 5000 líneas, vista abajo | 3,4 ms | 68 µs | 98 µs | 92 µs |
+  | una línea de 1 MB a la vista | 157 µs | — | 94 µs (en otra línea) | — |
+
+  **Coste por pulsación**: unos 26 µs en una canción normal (poner al día 5 µs y pintar 21), y menos de 0,1 ms con 5000 líneas. En frío con la vista al final de 5000 líneas (saltar con `G` o Ctrl-Fin la primera vez) se leen todas las de arriba solo por su estado: 3,4 ms una vez. Con 5000 líneas, cada cuadro compara las líneas hasta la vista con las de la caché (de ahí los 68 µs con la vista al final). La línea de 1 MB se lee hasta la columna 4096 (el resto, sin color) y lo que más cuesta en ella es comparar su texto con el guardado.
+- **Consumo de la interfaz** (`scripts/medir-consumo.py`, 10 s por escenario, tres repeticiones, el binario de antes de empezar, `eaf5ebf`, contra el de después de las capas, en la misma máquina y la misma tanda):
+
+  | Escenario | Tamaño | ui antes | ui después | audio antes | audio después | kB/s antes | kB/s después |
+  |---|---|---|---|---|---|---|---|
+  | parado | 80×24 | 0,5 % | 0,6 % | 1,0 % | 1,1 % | 0,1 | 0,1 |
+  | sonando | 80×24 | 3,6 % | 3,6 % | 8,4 % | 8,3 % | 6,7 | 6,7 |
+  | editando | 80×24 | 4,6 % | 4,7 % | 8,6 % | 8,5 % | 7,9 | 8,1 |
+  | parado | 200×50 | 0,8 % | 0,8 % | 1,1 % | 1,0 % | 0,3 | 0,3 |
+  | sonando | 200×50 | 8,1 % | 8,2 % | 8,4 % | 8,4 % | 14,8 | 14,8 |
+  | editando | 200×50 | 9,1 % | 9,2 % | 8,4 % | 8,3 % | 16,2 | 16,3 |
+
+  Las diferencias están dentro del ruido de la medida (±0,1 %); lo que se escribe a la terminal al editar sube un poco (los códigos de color de la línea que cambia). En reposo, nada cambia: no se dibuja. (El pintado se abarató después de esta medida: búsqueda del estilo por índice, sin mirar las capas de encima si no hay ninguna y sin comparar las líneas de debajo de la vista.)
+- **Tope de línea**: 4096 caracteres (`script::syntax::MAX_COLS`): de una línea más larga, lo que sigue queda sin color y no cambia el estado. Lo elegido: mucho más que cualquier línea de código de verdad, y leerla entera cuesta menos de 0,1 ms.
+
 ## Audio de prueba y problemas conocidos
 
 - **Audio de prueba repetible**: `scripts/render-demo.sh [entrada.wav]` renderiza `renders/demo.wav` sin usar la salida de audio. Sin argumento genera antes `renders/synth_break.wav` con `cargo run -p engine --example synth_break` (break sintético determinista: 8 golpes en corcheas a 140 BPM, 44,1 kHz). Variables: `PATTERN`, `SLICES`, `BPM`, `BARS`, `MIN_GAP` (ms), `DETECTOR` (`flux`|`energy`). `renders/` está en `.gitignore`. Para escucharlo: `scp <laptop>:~/sampler/renders/demo.wav .`

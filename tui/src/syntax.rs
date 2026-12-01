@@ -20,9 +20,9 @@
 //! [`Cache::update`] compara las líneas con las que leyó la última vez (lo
 //! igual al principio y al final) y solo vuelve a leer desde la primera que
 //! cambia hasta que el estado del lector coincide con el que guardaba para
-//! la siguiente. Solo se leen las líneas hasta la última a la vista; las de
-//! arriba que no se ven, sin sus trozos (solo el estado). Sin editar, no se
-//! lee nada.
+//! la siguiente. Solo se miran y se leen las líneas hasta la última a la
+//! vista (más un margen); las de arriba que no se ven, sin sus trozos
+//! (solo el estado). Sin editar, no se lee nada.
 
 use std::ops::Range;
 
@@ -350,8 +350,7 @@ impl SyntaxTheme {
     }
 
     pub fn style(&self, class: Class) -> Style {
-        let i = Class::ALL.iter().position(|c| *c == class).unwrap_or(0);
-        self.styles[i]
+        self.styles[class.index()]
     }
 }
 
@@ -396,8 +395,18 @@ impl Cache {
     /// Pone la caché al día con `lines` y lee los trozos de las de `want`
     /// (y el estado de las de antes). Devuelve cuántas líneas se leyeron.
     pub fn update(&mut self, lines: &[String], want: Range<usize>) -> usize {
-        self.align(lines);
         let end = want.end.min(lines.len());
+        // Lo de debajo de la vista puede haber cambiado sin que importe
+        // ahora: si hasta `end` todo es igual, no se mira más (se
+        // alineará cuando se vea).
+        let same_above = end <= self.lines.len()
+            && self.lines[..end]
+                .iter()
+                .zip(&lines[..end])
+                .all(|(e, l)| e.text == *l);
+        if !same_above {
+            self.align(lines);
+        }
         let mut state = State::default();
         let mut lexed = 0;
         for (row, entry) in self.lines.iter_mut().enumerate().take(end) {
@@ -462,8 +471,15 @@ impl Cache {
 /// editor: el ancho de `unicode-width` y los tabuladores hasta el siguiente
 /// múltiplo de `tab`. Se para en cuanto pasa de `upto` columnas.
 pub fn columns(line: &str, tab: u8, upto: usize) -> Vec<(usize, usize)> {
-    use unicode_width::UnicodeWidthChar;
     let mut out = Vec::new();
+    columns_into(line, tab, upto, &mut out);
+    out
+}
+
+/// Como [`columns`], en `out` (que se vacía antes).
+pub fn columns_into(line: &str, tab: u8, upto: usize, out: &mut Vec<(usize, usize)>) {
+    use unicode_width::UnicodeWidthChar;
+    out.clear();
     let mut x = 0usize;
     for c in line.chars() {
         if x > upto {
@@ -481,7 +497,6 @@ pub fn columns(line: &str, tab: u8, upto: usize) -> Vec<(usize, usize)> {
         out.push((x, w));
         x += w;
     }
-    out
 }
 
 /// Cómo está a la vista el texto del editor.
@@ -553,6 +568,11 @@ pub enum Top {
 }
 
 impl Above {
+    /// Si no hay nada encima en ningún sitio.
+    pub fn is_empty(&self) -> bool {
+        self.selection.is_none() && self.search.is_empty()
+    }
+
     pub fn at(&self, row: usize, col: usize) -> Option<Top> {
         if self
             .search
@@ -623,12 +643,14 @@ pub fn paint(
 ) {
     let rows = view.top..(view.top + view.area.height as usize).min(lines.len());
     let upto = view.left + view.area.width as usize;
+    let nothing_above = above.is_empty();
+    let mut map = Vec::new();
     for row in rows {
         let Some(spans) = cache.spans(row) else {
             continue;
         };
         let y = view.area.y + (row - view.top) as u16;
-        let map = columns(&lines[row], view.tab, upto);
+        columns_into(&lines[row], view.tab, upto, &mut map);
         for span in spans {
             let style = theme.style(span.class);
             if style == Style::new() {
@@ -638,7 +660,11 @@ pub fn paint(
                 let Some(&(dx, w)) = map.get(col) else {
                     break;
                 };
-                let top = above.at(row, col);
+                let top = if nothing_above {
+                    None
+                } else {
+                    above.at(row, col)
+                };
                 if top == Some(Top::Search) {
                     continue;
                 }
