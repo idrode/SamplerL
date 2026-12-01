@@ -945,53 +945,45 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
         .set_cursor_line_style(Style::new().add_modifier(Modifier::UNDERLINED));
     app.editor
         .set_search_style(Style::new().fg(Color::Black).bg(warning_color()));
+    // El fondo y el texto de la paleta de sintaxis (la clara y la de
+    // contraste los pintan; la oscura deja los de la terminal).
+    let syntax = theme::get().syntax;
+    let syntax_on = syntax.on && !theme::ascii() && app.syntax.broken.is_none();
+    app.editor
+        .set_style(if syntax_on { syntax.base } else { Style::new() });
     // Con la vista libre de la rueda y las barras; dónde quedó el texto es
     // lo que necesita el ratón para saber qué se pulsa.
     let editor_area = app.render_editor(frame, editor_area);
 
-    // Celdas de unas columnas de una fila del texto, si están a la vista.
+    // Cómo quedó el texto a la vista y lo que va encima de todo (la
+    // selección y la búsqueda; el cursor, invertido): las capas de debajo
+    // no lo tapan (ver «Capas» en `syntax.rs`).
     let (top, left) = app.editor.scroll_offset();
     let text_x = editor_area.x + app.editor.line_number_width();
-    let cells = |row: usize, cols: &std::ops::Range<usize>| {
-        let y = row
-            .checked_sub(top as usize)
-            .filter(|r| *r < editor_area.height as usize)?;
-        let from = cols
-            .start
-            .saturating_sub(left as usize)
-            .min(u16::MAX as usize) as u16;
-        let to = cols
-            .end
-            .saturating_sub(left as usize)
-            .min(u16::MAX as usize) as u16;
-        let x = text_x.saturating_add(from).min(editor_area.right());
-        let width = text_x
-            .saturating_add(to)
-            .min(editor_area.right())
-            .saturating_sub(x);
-        (width > 0).then(|| Rect::new(x, editor_area.y + y as u16, width, 1))
+    let text_view = crate::syntax::TextView {
+        area: editor_area,
+        top: top as usize,
+        left: left as usize,
+        numbers: app.editor.line_number_width(),
+        tab: app.editor.tab_length(),
     };
-    // Lo que suena, sobre el propio texto (en orden: el último manda).
-    for h in &view.highlights {
-        if let Some(area) = cells(h.row, &h.cols) {
-            frame.buffer_mut().set_style(area, highlight_style(h));
-        }
+    let visible = text_view.top..text_view.top + editor_area.height as usize;
+    let mut above = crate::syntax::Above {
+        selection: app.editor.selection_range(),
+        selection_bg: app.editor.selection_style().bg,
+        search: Vec::new(),
+    };
+    if let Some(pattern) = app.editor.search_pattern() {
+        above.find(app.editor.lines(), visible.clone(), pattern);
     }
-    // El número que se ajusta (o el que hay bajo el puntero con Ctrl).
-    if let Some((row, cols)) = app.adjust_mark()
-        && let Some(area) = cells(row, &cols)
-    {
-        frame.buffer_mut().set_style(
-            area,
-            Style::new()
-                .fg(Color::Black)
-                .bg(accent())
-                .add_modifier(Modifier::BOLD),
-        );
+    // Los colores de sintaxis, debajo de todo lo demás.
+    if syntax_on {
+        app.paint_syntax(frame.buffer_mut(), &text_view, &above, &syntax);
     }
+    let lines = app.editor.lines();
+    let cells = |row: usize, cols: &std::ops::Range<usize>| text_view.cells(lines, row, cols);
     // Las guías de sangría: una línea fina por nivel, en los espacios.
     if app.editor_config.indent_guides {
-        let lines = app.editor.lines();
         let unit = indent_unit(lines);
         let symbol = if theme::ascii() { "|" } else { "│" };
         let first = top as usize;
@@ -1020,7 +1012,7 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
     if app.editor_config.relative_numbers && left == 0 && numbers > 2 {
         let digits = (numbers - 2) as usize;
         let cursor_row = app.editor.cursor().0;
-        let rows = app.editor.lines().len();
+        let rows = lines.len();
         for y in 0..editor_area.height {
             let row = top as usize + y as usize;
             if row >= rows {
@@ -1039,21 +1031,50 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
             );
         }
     }
+    // Las capas de debajo de la selección, de menos a más prioritaria:
+    // pareja del delimitador, línea del error, linter y lo que suena.
+    let below = |buf: &mut Buffer, row: usize, cols: std::ops::Range<usize>, style: Style| {
+        crate::syntax::set_style_below(buf, &text_view, lines, &above, row, cols, style);
+    };
     // La pareja del paréntesis, corchete o llave junto al cursor.
     if app.editor_config.match_pairs && !view.playing_mode {
         let cursor = app.editor.cursor();
-        if let Some(pair) = crate::brackets::matching(app.editor.lines(), (cursor.0, cursor.1)) {
+        if let Some(pair) = crate::brackets::matching(lines, (cursor.0, cursor.1)) {
             for (row, col) in pair {
-                if let Some(area) = cells(row, &(col..col + 1)) {
-                    frame.buffer_mut().set_style(
-                        area,
-                        Style::new()
-                            .fg(Color::Black)
-                            .bg(accent())
-                            .add_modifier(Modifier::BOLD),
-                    );
-                }
+                below(
+                    frame.buffer_mut(),
+                    row,
+                    col..col + 1,
+                    Style::new()
+                        .fg(Color::Black)
+                        .bg(accent())
+                        .add_modifier(Modifier::BOLD),
+                );
             }
+        }
+    }
+    // Resaltar la línea del error de carga si está a la vista: el fondo de
+    // la fila entera (también tras el final del texto).
+    if let Some(line) = view.error.as_ref().and_then(|e| e.line) {
+        let row = line.saturating_sub(1);
+        if visible.contains(&row) {
+            let y = editor_area.y + (row - top as usize) as u16;
+            let style = Style::new().bg(error_line());
+            let width = editor_area.width as usize;
+            let len = lines.get(row).map_or(0, |l| l.chars().count());
+            // Los números de línea, enteros; el texto, por debajo de la
+            // selección y la búsqueda.
+            let numbers_end = text_x.min(editor_area.right());
+            frame.buffer_mut().set_style(
+                Rect::new(editor_area.x, y, numbers_end - editor_area.x, 1),
+                style,
+            );
+            below(
+                frame.buffer_mut(),
+                row,
+                0..len + width + text_view.left,
+                style,
+            );
         }
     }
     // Subrayar lo que dicen el linter y la notación (en orden de
@@ -1061,15 +1082,13 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
     let mut marks: Vec<(usize, script::lint::Severity)> = Vec::new();
     for p in view.problems.iter().rev() {
         let (_, color) = problem_mark(p.severity);
-        if let Some(area) = cells(p.row, &p.cols) {
-            let mut style = Style::new()
-                .underline_color(color)
-                .add_modifier(Modifier::UNDERLINED);
-            if p.severity != script::lint::Severity::Hint {
-                style = style.fg(color);
-            }
-            frame.buffer_mut().set_style(area, style);
+        let mut style = Style::new()
+            .underline_color(color)
+            .add_modifier(Modifier::UNDERLINED);
+        if p.severity != script::lint::Severity::Hint {
+            style = style.fg(color);
         }
+        below(frame.buffer_mut(), p.row, p.cols.clone(), style);
         match marks.iter_mut().find(|(row, _)| *row == p.row) {
             Some((_, s)) => *s = (*s).min(p.severity),
             None => marks.push((p.row, p.severity)),
@@ -1093,6 +1112,28 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
             );
         }
     }
+    // Lo que suena, sobre el propio texto (en orden: el último manda).
+    for h in &view.highlights {
+        below(
+            frame.buffer_mut(),
+            h.row,
+            h.cols.clone(),
+            highlight_style(h),
+        );
+    }
+    // El número que se ajusta (o el que hay bajo el puntero con Ctrl): es
+    // un gesto en curso, encima de todo.
+    if let Some((row, cols)) = app.adjust_mark()
+        && let Some(area) = cells(row, &cols)
+    {
+        frame.buffer_mut().set_style(
+            area,
+            Style::new()
+                .fg(Color::Black)
+                .bg(accent())
+                .add_modifier(Modifier::BOLD),
+        );
+    }
     // Las visualizaciones junto al código, a la derecha de su línea.
     draw_inline_viz(
         frame,
@@ -1102,7 +1143,7 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
         app.editor.lines(),
     );
 
-    let popup = view.completion.as_ref().map(|completion| {
+    view.completion.as_ref().map(|completion| {
         // Posición del cursor en pantalla (tras dibujar, con el desplazamiento
         // y los números de línea).
         let cursor = app.editor.screen_cursor();
@@ -1113,27 +1154,7 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
         let y = editor_area.y + cursor.row.saturating_sub(top as usize) as u16;
         let x = x.saturating_sub(completion.prefix_len as u16);
         completion_area(completion, x, y, frame.area())
-    });
-
-    // Resaltar la línea del error si está a la vista. `scroll_offset` da la
-    // primera línea visible tras dibujar (sin ajuste de línea).
-    if let Some(line) = view.error.as_ref().and_then(|e| e.line) {
-        let (top, _) = app.editor.scroll_offset();
-        let row = line.saturating_sub(1);
-        let top = top as usize;
-        if row >= top && row < top + editor_area.height as usize {
-            let y = editor_area.y + (row - top) as u16;
-            frame.buffer_mut().set_style(
-                Rect {
-                    y,
-                    height: 1,
-                    ..editor_area
-                },
-                Style::new().bg(error_line()),
-            );
-        }
-    }
-    popup
+    })
 }
 
 /// Celdas del fader de la línea de un número que se ajusta.

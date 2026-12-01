@@ -46,6 +46,7 @@ mod pairs;
 mod scroll;
 pub use lint::Problem;
 mod slices;
+mod syntax;
 mod vim;
 mod zoom;
 #[cfg(test)]
@@ -271,6 +272,8 @@ pub struct App {
     /// relee todas las cadenas: con una canción de cien líneas, más de
     /// 100 µs en cada cuadro), con la huella del texto y las etiquetas.
     diagnostics_cache: std::cell::RefCell<Option<(u64, Vec<diagnose::Diagnostic>)>>,
+    /// Lo leído para el resaltado de sintaxis, línea a línea.
+    pub(crate) syntax: crate::syntax::Cache,
     /// El ratón en el editor (`[editor] raton`).
     mouse_enabled: bool,
     /// `[editor]`: la rueda, el margen y las barras.
@@ -585,6 +588,7 @@ impl App {
             wave_zoom: None,
             zoom_cache: Default::default(),
             diagnostics_cache: Default::default(),
+            syntax: Default::default(),
             editor_config: Default::default(),
             view: Default::default(),
             adjust: Default::default(),

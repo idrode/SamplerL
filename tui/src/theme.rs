@@ -59,6 +59,9 @@ pub struct Theme {
     /// el acento y el tenue, también si se cambian).
     pub ruler: Option<Color>,
     pub ruler_empty: Option<Color>,
+    /// Colores de sintaxis del editor (`[editor] paleta` y
+    /// `[colores.sintaxis]`), ya resueltos para la terminal.
+    pub syntax: crate::syntax::SyntaxTheme,
 }
 
 /// Cómo se marca en el código lo que suena.
@@ -128,6 +131,7 @@ impl Default for Theme {
             header: Color::Indexed(236),
             ruler: None,
             ruler_empty: None,
+            syntax: crate::syntax::SyntaxTheme::default(),
         }
     }
 }
@@ -363,6 +367,60 @@ fn rgb(color: Color) -> Option<(u8, u8, u8)> {
             (level, level, level)
         }
     })
+}
+
+/// El de los 16 colores básicos más cercano (por los valores de xterm) a
+/// cualquier color; el de la terminal, igual. Para la sintaxis en una
+/// terminal de 16 colores.
+pub fn downgrade16(color: Color) -> Color {
+    const BASIC: [Color; 16] = [
+        Color::Black,
+        Color::Red,
+        Color::Green,
+        Color::Yellow,
+        Color::Blue,
+        Color::Magenta,
+        Color::Cyan,
+        Color::Gray,
+        Color::DarkGray,
+        Color::LightRed,
+        Color::LightGreen,
+        Color::LightYellow,
+        Color::LightBlue,
+        Color::LightMagenta,
+        Color::LightCyan,
+        Color::White,
+    ];
+    let Some((r, g, b)) = rgb(color) else {
+        return color;
+    };
+    let distance = |c: &Color| {
+        let (x, y, z) = rgb(*c).unwrap_or((0, 0, 0));
+        let d = |a: u8, b: u8| (a as i32 - b as i32).pow(2);
+        d(x, r) + d(y, g) + d(z, b)
+    };
+    BASIC.into_iter().min_by_key(distance).unwrap_or(color)
+}
+
+/// La luminancia relativa de un color (WCAG 2), si se sabe su RGB.
+pub fn luminance(color: Color) -> Option<f64> {
+    let (r, g, b) = rgb(color)?;
+    let lin = |v: u8| {
+        let v = v as f64 / 255.0;
+        if v <= 0.03928 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    Some(0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b))
+}
+
+/// El contraste (WCAG 2, de 1 a 21) entre dos colores, si se saben.
+pub fn contrast(a: Color, b: Color) -> Option<f64> {
+    let (x, y) = (luminance(a)?, luminance(b)?);
+    let (hi, lo) = if x > y { (x, y) } else { (y, x) };
+    Some((hi + 0.05) / (lo + 0.05))
 }
 
 /// El color de la paleta de 256 más cercano a un RGB (el cubo 6×6×6 o la

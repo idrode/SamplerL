@@ -41,6 +41,7 @@ mod screen;
 mod sidechain;
 mod spectrum_window;
 mod stereo;
+mod syntax;
 mod tap;
 mod target;
 #[cfg(test)]

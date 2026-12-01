@@ -13,6 +13,7 @@ regex = "1"
 rtrb = "0.4"
 script = { version = "0.1.0", path = "../script" }
 toml = { version = "1", default-features = false, features = ["parse", "std", "serde", "preserve_order"] }
+unicode-width = "0.2.2"
 
 [dev-dependencies]
 hound = "3.5.1"

@@ -1130,6 +1130,11 @@ const EDITOR_KEY_NAMES: &[&str] = &[
     "ajuste_sensibilidad",
     "ajuste_pausa_ms",
     "ajuste_aceleracion",
+    "sintaxis",
+    "paleta",
+    "sintaxis_colores",
+    "sintaxis_negrita",
+    "sintaxis_cursiva",
 ];
 
 /// Un entero de `value` dentro de `range`.
@@ -1232,6 +1237,31 @@ const EDITOR_KEYS: &[(&str, &str, &str)] = &[
         "más deprisa, más cambio: con los pasos de la rueda muy seguidos, cada uno cuenta por dos o por cuatro (`true`/`false`)",
         "`false`",
     ),
+    (
+        "sintaxis",
+        "colorear el código según la paleta (`true`/`false`); con `NO_COLOR` o en ASCII, nunca",
+        "`true`",
+    ),
+    (
+        "paleta",
+        "la paleta de colores de sintaxis: `\"oscura\"`, `\"clara\"` o `\"contraste\"`; los colores sueltos, en `[colores.sintaxis]`",
+        "`\"oscura\"`",
+    ),
+    (
+        "sintaxis_colores",
+        "cuántos colores tiene la terminal para la sintaxis: `\"auto\"` (truecolor si `COLORTERM` lo dice; 16 con un `TERM` de consola como `linux`; si no, 256), `\"truecolor\"`, `\"256\"` o `\"16\"`",
+        "`\"auto\"`",
+    ),
+    (
+        "sintaxis_negrita",
+        "palabras clave en negrita (y, con 16 colores, también las funciones de la API) (`true`/`false`)",
+        "`true`",
+    ),
+    (
+        "sintaxis_cursiva",
+        "comentarios en cursiva (`true`/`false`; algunas terminales no la dibujan bien)",
+        "`true`",
+    ),
 ];
 
 /// Lo que se lee del archivo.
@@ -1247,6 +1277,9 @@ pub struct Config {
     pub editor_terminal: Option<Vec<String>>,
     /// `[editor]`: el ratón.
     pub editor: EditorConfig,
+    /// `[editor] paleta`, `sintaxis*` y `[colores.sintaxis]`: el resaltado
+    /// de sintaxis (ya resuelto en `theme.syntax`).
+    pub syntax: crate::syntax::SyntaxConfig,
     /// `[resaltado]`: encendido y retardo (los colores y el estilo van en
     /// `theme`).
     pub highlight: HighlightConfig,
@@ -1276,6 +1309,13 @@ pub struct Config {
     pub warnings: Vec<String>,
 }
 
+/// Si `NO_COLOR` pide no usar colores (https://no-color.org: puesta y no
+/// vacía). Solo apaga los colores de sintaxis: el resto de la interfaz no
+/// lo miraba antes y sigue igual.
+pub fn no_color() -> bool {
+    std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty())
+}
+
 /// Carpeta de configuración: `$XDG_CONFIG_HOME/sampler` o
 /// `~/.config/sampler`.
 pub fn dir() -> Option<PathBuf> {
@@ -1288,6 +1328,7 @@ impl Config {
         match std::fs::read_to_string(path) {
             Ok(text) => {
                 let mut config = Config::parse(&text, truecolor, &path.display().to_string());
+                config.resolve_syntax(truecolor, std::env::var("TERM").ok().as_deref(), no_color());
                 // Una carpeta relativa, respecto a la de `config.toml` (nunca a
                 // la carpeta desde la que se lanzó el programa).
                 if let (Some(dir), Some(base)) = (&config.samples_dir, path.parent())
@@ -1297,17 +1338,22 @@ impl Config {
                 }
                 config
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config {
-                warnings: vec![format!(
-                    "sin {}: teclas y colores por defecto (ver la guía)",
-                    path.display()
-                )],
-                ..Config::default()
-            },
-            Err(e) => Config {
-                warnings: vec![format!("{}: {e}; valores por defecto", path.display())],
-                ..Config::default()
-            },
+            Err(e) => {
+                let warning = if e.kind() == std::io::ErrorKind::NotFound {
+                    format!(
+                        "sin {}: teclas y colores por defecto (ver la guía)",
+                        path.display()
+                    )
+                } else {
+                    format!("{}: {e}; valores por defecto", path.display())
+                };
+                let mut config = Config {
+                    warnings: vec![warning],
+                    ..Config::default()
+                };
+                config.resolve_syntax(truecolor, std::env::var("TERM").ok().as_deref(), no_color());
+                config
+            }
         }
     }
 
@@ -1335,6 +1381,15 @@ impl Config {
                 "teclas" => config.keys.apply(inner, &mut config.warnings),
                 "colores" => {
                     for (key, value) in inner {
+                        if key == "sintaxis" {
+                            match value.as_table() {
+                                Some(table) => config.apply_syntax_colors(table),
+                                None => config.warnings.push(
+                                    "[colores] sintaxis: tendría que ser una sección [colores.sintaxis]".into(),
+                                ),
+                            }
+                            continue;
+                        }
                         let color = value
                             .as_str()
                             .map(String::from)
@@ -1540,6 +1595,47 @@ impl Config {
                                 None => config.warnings.push(
                                     "[editor] ajuste_pausa_ms: un número de 100 a 3000".into(),
                                 ),
+                            },
+                            ("sintaxis", _) => match value.as_bool() {
+                                Some(on) => config.syntax.on = on,
+                                None => config
+                                    .warnings
+                                    .push("[editor] sintaxis: true o false".into()),
+                            },
+                            ("paleta", _) => match value.as_str().and_then(crate::syntax::palette) {
+                                Some(p) => config.syntax.palette = p,
+                                None => config.warnings.push(format!(
+                                    "[editor] paleta: {}",
+                                    crate::syntax::PALETTES
+                                        .iter()
+                                        .map(|p| format!("\"{}\"", p.name))
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
+                                )),
+                            },
+                            ("sintaxis_colores", _) => match value.as_str() {
+                                Some("auto") => config.syntax.depth = None,
+                                Some(name) if crate::syntax::Depth::NAMES.iter().any(|(n, _)| *n == name) => {
+                                    config.syntax.depth = crate::syntax::Depth::NAMES
+                                        .iter()
+                                        .find(|(n, _)| *n == name)
+                                        .map(|(_, d)| *d);
+                                }
+                                _ => config.warnings.push(
+                                    "[editor] sintaxis_colores: \"auto\", \"truecolor\", \"256\" o \"16\"".into(),
+                                ),
+                            },
+                            ("sintaxis_negrita", _) => match value.as_bool() {
+                                Some(on) => config.syntax.bold = on,
+                                None => config
+                                    .warnings
+                                    .push("[editor] sintaxis_negrita: true o false".into()),
+                            },
+                            ("sintaxis_cursiva", _) => match value.as_bool() {
+                                Some(on) => config.syntax.italic = on,
+                                None => config
+                                    .warnings
+                                    .push("[editor] sintaxis_cursiva: true o false".into()),
                             },
                             ("linter_ms", _) => match ranged(value, LINTER_MS) {
                                 Some(n) => config.editor.linter_ms = n,
@@ -1773,7 +1869,59 @@ impl Config {
                 )),
             }
         }
+        // La sintaxis, al final: la paleta y los colores sueltos pueden
+        // venir en cualquier orden.
+        config.resolve_syntax(truecolor, None, false);
         config
+    }
+
+    /// Resuelve los colores de sintaxis para la terminal: con
+    /// `sintaxis_colores = "auto"`, truecolor si `truecolor` y si no según
+    /// `term` (`TERM`); con `no_color` (`NO_COLOR`), sin colores de sintaxis.
+    pub fn resolve_syntax(&mut self, truecolor: bool, term: Option<&str>, no_color: bool) {
+        use crate::syntax::{Depth, SyntaxTheme};
+        let depth = self
+            .syntax
+            .depth
+            .unwrap_or_else(|| Depth::detect(truecolor, term));
+        self.theme.syntax = if no_color {
+            SyntaxTheme::off()
+        } else {
+            SyntaxTheme::build(&self.syntax, depth)
+        };
+    }
+
+    /// Lee `[colores.sintaxis]`: un color por clase, `fondo` y `texto`.
+    fn apply_syntax_colors(&mut self, table: &toml::Table) {
+        for (key, value) in table {
+            // Sin degradar aún: se resuelve con la profundidad de la sintaxis.
+            let color = value
+                .as_str()
+                .map(String::from)
+                .or_else(|| value.as_integer().map(|n| n.to_string()))
+                .and_then(|text| theme::parse(&text, true));
+            let Some(color) = color else {
+                self.warnings
+                    .push(format!("[colores.sintaxis] {key}: color no válido"));
+                continue;
+            };
+            match key.as_str() {
+                "fondo" => self.syntax.background = Some(color),
+                "texto" => self.syntax.text = Some(color),
+                name => match script::syntax::Class::ALL.iter().find(|c| c.key() == name) {
+                    Some(class) => self.syntax.overrides.push((*class, color)),
+                    None => self.warnings.push(format!(
+                        "[colores.sintaxis] «{name}» no existe (hay: {})",
+                        script::syntax::Class::ALL
+                            .iter()
+                            .map(|c| c.key())
+                            .chain(crate::syntax::EXTRA_KEYS.iter().map(|(k, _)| *k))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )),
+                },
+            }
+        }
     }
 }
 
@@ -1946,6 +2094,17 @@ fn guide_markdown() -> String {
     }
     out.push_str("\n| En `[colores]` | Para |\n| --- | --- |\n");
     for (name, what) in theme::NAMES.iter().zip(theme::DESCRIPTIONS) {
+        out.push_str(&format!("| `{name}` | {what} |\n"));
+    }
+    out.push_str("\n| En `[colores.sintaxis]` | Para |\n| --- | --- |\n");
+    for class in script::syntax::Class::ALL {
+        out.push_str(&format!(
+            "| `{}` | {} |\n",
+            class.key(),
+            class.description()
+        ));
+    }
+    for (name, what) in crate::syntax::EXTRA_KEYS {
         out.push_str(&format!("| `{name}` | {what} |\n"));
     }
     out.push_str("\n| En `[editor]` | Para | Por defecto |\n| --- | --- | --- |\n");

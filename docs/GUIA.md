@@ -1916,6 +1916,34 @@ paleta de 256.
 | `regla` | lo lleno de la línea del compás bajo la cabecera (sin ponerlo, el de `acento`; grabando, el de `error`) |
 | `regla_vacia` | lo vacío de la línea del compás (sin ponerlo, el de `tenue`) |
 
+| En `[colores.sintaxis]` | Para |
+| --- | --- |
+| `palabra_clave` | palabras clave: `local`, `function`, `if`, `for`, `return`, `end`, `and`… |
+| `constante` | `true`, `false` y `nil` |
+| `comentario` | comentarios: `-- …` y `--[[ … ]]` (también con niveles, `--[==[ … ]==]`) |
+| `cadena` | cadenas: `"…"`, `'…'` y `[[ … ]]` (que pueden ocupar varias líneas) |
+| `numero` | números: `120`, `0.5`, `1e-3`, `0xff` |
+| `operador` | operadores: `+ - * / % ^ # == ~= <= >= .. =`… |
+| `separador` | separadores: `, ; . :` |
+| `delimitador` | paréntesis, corchetes y llaves |
+| `funcion_api` | funciones y métodos de la API (`track`, `:steps`, `:fx`, `sh101`…), según el registro |
+| `funcion` | llamadas a otras funciones (las tuyas) |
+| `biblioteca` | la librería de Lua: `print`, `pairs`, `math`, `string.format`… |
+| `parametro` | claves de las tablas de opciones que el registro conoce (`cutoff = 800`) |
+| `clave` | otras claves de una tabla |
+| `definicion` | nombres que se definen: tras `local`, `function` y `for`, y los parámetros |
+| `variable` | los demás nombres (sin color en las paletas incluidas) |
+| `nota` | notación: notas y grados (`c3`, `eb2`, `5`) |
+| `silencio` | notación: silencio (`.`) |
+| `acento` | notación: accent (`!`) |
+| `legato` | notación: slide (`/`) y alargar el golpe (`_`) |
+| `corte` | notación: el corte (`3`, `x`, una etiqueta) |
+| `efecto_paso` | notación: efectos del paso entre llaves (`{lp=800}`) |
+| `modificador` | notación: los demás sufijos (`'`, `^7`, `@0.5`, `r4`, `~800`) y el `+` de los acordes |
+| `invalido` | lo que Lua no entiende: un número mal escrito (`3..4`) o un carácter suelto (`$`) |
+| `fondo` | fondo del editor (sin ponerlo, el de la paleta: el de la terminal en `oscura`) |
+| `texto` | color del texto sin clase (variables, espacios), sin ponerlo el de la paleta |
+
 | En `[editor]` | Para | Por defecto |
 | --- | --- | --- |
 | `terminal` | comando que abre una terminal nueva para el editor en su ventana (`--split`); detrás va `tui --window-editor <script>` | — |
@@ -1937,6 +1965,11 @@ paleta de 256.
 | `ajuste_sensibilidad` | lo que mueve cada paso de la rueda (de 0.1 a 10): con 1, 60 pasos recorren el rango entero de un parámetro y un número sin rango cambia en su última cifra | `1` |
 | `ajuste_pausa_ms` | la pausa sin eventos, en ms, que termina un gesto (de 100 a 3000): todo el gesto es un paso de deshacer | `400` |
 | `ajuste_aceleracion` | más deprisa, más cambio: con los pasos de la rueda muy seguidos, cada uno cuenta por dos o por cuatro (`true`/`false`) | `false` |
+| `sintaxis` | colorear el código según la paleta (`true`/`false`); con `NO_COLOR` o en ASCII, nunca | `true` |
+| `paleta` | la paleta de colores de sintaxis: `"oscura"`, `"clara"` o `"contraste"`; los colores sueltos, en `[colores.sintaxis]` | `"oscura"` |
+| `sintaxis_colores` | cuántos colores tiene la terminal para la sintaxis: `"auto"` (truecolor si `COLORTERM` lo dice; 16 con un `TERM` de consola como `linux`; si no, 256), `"truecolor"`, `"256"` o `"16"` | `"auto"` |
+| `sintaxis_negrita` | palabras clave en negrita (y, con 16 colores, también las funciones de la API) (`true`/`false`) | `true` |
+| `sintaxis_cursiva` | comentarios en cursiva (`true`/`false`; algunas terminales no la dibujan bien) | `true` |
 
 | En `[resaltado]` | Para | Por defecto |
 | --- | --- | --- |

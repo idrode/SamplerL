@@ -832,10 +832,12 @@ fn the_error_line_follows_the_scroll() {
     app.editor.move_cursor(ratatui_textarea::CursorMove::Top);
     let buffer = draw(&mut app, 120, 40);
     assert!(error_rows(&buffer, in_editor(&app, 5)).is_empty());
-    // Ctrl-G la trae a la vista otra vez.
+    // Ctrl-G la trae a la vista otra vez (con el cursor al principio de
+    // la línea: el cursor va encima del fondo del error, así que se mira
+    // más a la derecha).
     app.handle(ctrl('g'));
     let buffer = draw(&mut app, 120, 40);
-    assert_eq!(error_rows(&buffer, in_editor(&app, 5)).len(), 1);
+    assert_eq!(error_rows(&buffer, in_editor(&app, 9)).len(), 1);
 }
 
 fn f(n: u8) -> Input {
@@ -2699,6 +2701,7 @@ mod split;
 mod step_fx;
 mod stretch;
 mod swap;
+mod syntax;
 mod tempo;
 mod tracker_edit;
 mod tracker_rows;
