@@ -251,3 +251,44 @@ fn wide_characters_and_tabs_keep_the_colors_in_place() {
     );
     theme::set(crate::theme::Theme::default());
 }
+
+/// Los colores de cada carácter de las líneas de `song` en una pantalla
+/// (sin la celda del cursor).
+fn line_colors(buffer: &Buffer, song: &str) -> Vec<Vec<(Color, Modifier)>> {
+    song.lines()
+        .filter(|l| !l.is_empty())
+        .map(|line| {
+            let (x, y) = find(buffer, line).unwrap_or_else(|| panic!("no está «{line}»"));
+            (0..line.chars().count() as u16)
+                .map(|dx| &buffer[(x + dx, y)])
+                .filter(|c| !c.modifier.contains(Modifier::REVERSED))
+                .map(|c| (c.fg, c.modifier))
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn the_editor_window_paints_the_same_as_the_main_one() {
+    use super::split::{editor_window, main_window, pump_until, ui_editor};
+    let song = "bpm(120) -- tempo\nlocal amen = sample(\"break.wav\"):slice(2)\ntrack(\"d\", amen):steps(\"1 . 2! .  1 . 2 .  1 . 2 .  1 . 2 .\"):fx(\"filter\", { cutoff = 800 })\n";
+    with_syntax(&SyntaxConfig::default(), Depth::Colors256);
+    // El editor en la principal.
+    let (_, mut app, _engine) = open("syntax_same_main", Some(song));
+    app.editor.move_cursor(ratatui_textarea::CursorMove::Bottom);
+    let in_main = line_colors(&draw(&mut app, 140, 40), song);
+    // El mismo texto en la ventana aparte (otro `App`, con su propio tema:
+    // la principal no le manda colores).
+    let path = fixture("syntax_same_window", Some(song));
+    let (mut main, _engine) = main_window(&path, None);
+    let (mut editor, _idle) = editor_window(&path);
+    pump_until(&mut main, &mut editor, |_, e| e.text_for_test() == song);
+    editor
+        .editor
+        .move_cursor(ratatui_textarea::CursorMove::Bottom);
+    let in_window = line_colors(&ui_editor(&mut editor, 140, 30), song);
+    assert_eq!(in_main, in_window);
+    // Y hay color de verdad.
+    assert!(in_window[0].iter().any(|(c, _)| *c == Color::Indexed(81)));
+    theme::set(crate::theme::Theme::default());
+}

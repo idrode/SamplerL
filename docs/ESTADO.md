@@ -5991,6 +5991,12 @@ El código del editor se pinta según una paleta: palabras clave, símbolos, nú
   Las diferencias están dentro del ruido de la medida (±0,1 %); lo que se escribe a la terminal al editar sube un poco (los códigos de color de la línea que cambia). En reposo, nada cambia: no se dibuja. (El pintado se abarató después de esta medida: búsqueda del estilo por índice, sin mirar las capas de encima si no hay ninguna y sin comparar las líneas de debajo de la vista.)
 - **Tope de línea**: 4096 caracteres (`script::syntax::MAX_COLS`): de una línea más larga, lo que sigue queda sin color y no cambia el estado. Lo elegido: mucho más que cualquier línea de código de verdad, y leerla entera cuesta menos de 0,1 ms.
 
+### Ventana aparte del editor
+
+- El mismo resaltador sirve a las tres formas del editor: el integrado y el flotante (Alt-W) los dibuja `screen.rs` con `ui::draw_editor`, y la ventana aparte (`tui --window-editor`) `ui::draw_editor_window`, que también llama a `draw_editor`. Cada proceso tiene su `App` con su caché de sintaxis.
+- **La ventana aparte lee su propia configuración**: `main.rs` carga `config.toml` y pone el tema del hilo (`theme::set(config.theme)`) también al abrir la ventana del editor, y el tema lleva la sintaxis ya resuelta (paleta, colores sueltos, profundidad según su `COLORTERM`/`TERM`, `NO_COLOR`). La principal no manda colores por el socket: el protocolo no cambia (sigue en la versión 8). Si las dos terminales son distintas (truecolor en una y 256 en otra), cada una degrada a lo suyo.
+- **Test** (`the_editor_window_paints_the_same_as_the_main_one`): el mismo texto en la principal y en la ventana aparte (unida a una principal por el socket), con los colores y estilos de cada carácter iguales en las dos pantallas.
+
 ## Audio de prueba y problemas conocidos
 
 - **Audio de prueba repetible**: `scripts/render-demo.sh [entrada.wav]` renderiza `renders/demo.wav` sin usar la salida de audio. Sin argumento genera antes `renders/synth_break.wav` con `cargo run -p engine --example synth_break` (break sintético determinista: 8 golpes en corcheas a 140 BPM, 44,1 kHz). Variables: `PATTERN`, `SLICES`, `BPM`, `BARS`, `MIN_GAP` (ms), `DETECTOR` (`flux`|`energy`). `renders/` está en `.gitignore`. Para escucharlo: `scp <laptop>:~/sampler/renders/demo.wav .`
