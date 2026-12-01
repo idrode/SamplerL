@@ -126,6 +126,7 @@ pub enum Action {
     FloatDown,
     FloatLeft,
     FloatRight,
+    WaveStyle,
     SpectrumStyle,
     MasterViz,
     OpenMenu,
@@ -888,6 +889,12 @@ pub const ACTIONS: &[ActionDef] = &[
         name: "Mover el flotante a la derecha",
         description: "Dos columnas a la derecha",
         keys: "Alt-Shift-→",
+    },
+    ActionDef {
+        action: Action::WaveStyle,
+        name: "Onda: puntos o barras",
+        description: "Dibuja la onda de los samples con puntos Braille o con barras de bloques en esta sesión (la de siempre, `[interfaz] onda`)",
+        keys: "",
     },
     ActionDef {
         action: Action::SpectrumStyle,

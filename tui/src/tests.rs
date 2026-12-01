@@ -366,6 +366,8 @@ fn wave_bars_fill_from_low_to_high_in_eighths() {
 
 #[test]
 fn sample_panel_draws_the_waveform_in_bars_with_slices() {
+    // Con `[interfaz] onda = "barras"`.
+    crate::theme::set_wave(Some(crate::theme::WaveStyle::Bars));
     let view = waveform_view(Some(1));
     // 60 celdas útiles de ancho (62 con el borde).
     let buffer = draw_widget(ui::SamplePanel(&view), 62, 12);
@@ -427,42 +429,280 @@ fn sample_panel_draws_the_waveform_in_bars_with_slices() {
     );
 }
 
+fn is_braille(symbol: &str) -> bool {
+    symbol
+        .chars()
+        .next()
+        .is_some_and(|c| ('\u{2801}'..='\u{28FF}').contains(&c))
+}
+
 #[test]
-fn the_waveform_has_no_dots_mode_and_degrades_to_ascii_bars() {
-    // La onda va siempre en barras: también con el bajo consumo, y con
-    // ASCII, en barras de ASCII.
+fn sample_panel_draws_the_waveform_in_dots_by_default_with_slices() {
     let view = waveform_view(Some(1));
-    crate::theme::set_low_power(true);
-    let low = draw_widget(ui::SamplePanel(&view), 62, 12);
-    crate::theme::set_low_power(false);
-    let normal = draw_widget(ui::SamplePanel(&view), 62, 12);
-    assert_eq!(low, normal);
+    let buffer = draw_widget(ui::SamplePanel(&view), 62, 12);
+    let screen = text(&buffer);
+    let dots = |x0: u16, x1: u16, y0: u16, y1: u16| {
+        (x0..x1)
+            .flat_map(|x| (y0..y1).map(move |y| (x, y)))
+            .filter(|&p| is_braille(buffer[p].symbol()))
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        screen.contains("sample · drums · break.wav · 0.12 s · 2 cortes"),
+        "{screen}"
+    );
+    // Los números, como en barras.
+    assert_eq!(buffer[(1, 1)].symbol(), "1");
+    assert_eq!(buffer[(31, 1)].symbol(), "2");
+    // Ni un bloque: puntos, el positivo arriba en el corte 1 y el negativo
+    // abajo en el corte 2.
+    assert!(!screen.contains('█') && !screen.contains('▄'), "{screen}");
+    assert!(!dots(3, 8, 2, 5).is_empty(), "sin puntos arriba:\n{screen}");
+    assert!(
+        !dots(33, 38, 7, 11).is_empty(),
+        "sin puntos abajo:\n{screen}"
+    );
+    // La marca del corte 2 es una columna de puntos de arriba abajo, en
+    // su color.
+    for y in 2..11 {
+        assert!(is_braille(buffer[(31, y)].symbol()), "{screen}");
+        assert_eq!(buffer[(31, y)].fg, Color::Yellow, "{screen}");
+    }
+    // El corte que suena (el 2), resaltado; el resto, en gris.
+    assert!(
+        dots(33, 38, 7, 11)
+            .iter()
+            .all(|&p| buffer[p].fg == Color::Cyan)
+    );
+    assert!(
+        dots(3, 8, 2, 5)
+            .iter()
+            .all(|&p| buffer[p].fg == Color::Gray)
+    );
+}
+
+#[test]
+fn the_dots_have_four_times_the_height_of_a_row() {
+    use crate::model::Waveform;
+    // Silencio: un punto en el centro de cada columna de puntos.
+    let silence = Waveform {
+        buckets: vec![(0.0, 0.0); 64],
+    };
+    let cells = ui::wave_dots(&silence, 4, 2);
+    // 8 filas de puntos: el centro es la 3 (fila de celdas 0, punto 3).
+    assert!(cells[..4].iter().all(|&b| b == 0x40 | 0x80), "{cells:?}");
+    assert!(cells[4..].iter().all(|&b| b == 0), "{cells:?}");
+    // A todo volumen, todos los puntos.
+    let full = Waveform {
+        buckets: vec![(-1.0, 1.0); 64],
+    };
+    assert!(ui::wave_dots(&full, 4, 3).iter().all(|&b| b == 0xFF));
+    // Media amplitud, solo hacia arriba: la mitad de arriba (sin la de
+    // abajo), con resolución de un punto.
+    let up = Waveform {
+        buckets: vec![(0.0, 0.5); 64],
+    };
+    let cells = ui::wave_dots(&up, 1, 2);
+    // 8 puntos: del 2 al 3 (de 0,5 al centro), en la fila 0.
+    assert_eq!(cells, vec![0x04 | 0x40 | 0x20 | 0x80, 0]);
+    assert_eq!(ui::braille(0xFF), '⣿');
+}
+
+#[test]
+fn a_sine_and_an_impulse_land_on_the_expected_dots() {
+    use crate::model::Waveform;
+    // Un impulso a todo volumen en el primer tramo de 64: solo la primera
+    // columna de puntos de la primera celda llega arriba y abajo; las
+    // demás, el punto del centro (silencio).
+    let mut buckets = vec![(0.0, 0.0); 64];
+    buckets[0] = (-1.0, 1.0);
+    let cells = ui::wave_dots(&Waveform { buckets }, 8, 2);
+    // Columna izquierda entera en las dos filas, y en la derecha, el
+    // centro (punto 3 de la fila 0: 0x80).
+    assert_eq!(cells[0], 0x01 | 0x02 | 0x04 | 0x40 | 0x80);
+    assert_eq!(cells[8], 0x01 | 0x02 | 0x04 | 0x40);
+    assert!(cells[1..8].iter().all(|&b| b == 0x40 | 0x80), "{cells:?}");
+    assert!(cells[9..].iter().all(|&b| b == 0), "{cells:?}");
+
+    // Un seno de un ciclo entero, muestreado como lo resume `Waveform`
+    // (mín y máx de cada tramo), en 4 celdas por 2 filas (8 columnas de
+    // puntos por 8 filas): la primera mitad, por encima del centro, y la
+    // segunda, por debajo; el pico, en la columna de puntos 1 o 2 (fila
+    // de puntos 0) y el valle en la 5 o 6 (fila 7).
+    let n = 4096;
+    let sine: Vec<f32> = (0..n)
+        .map(|i| (i as f32 / n as f32 * std::f32::consts::TAU).sin())
+        .collect();
+    let sample = engine::Sample::from_interleaved(&sine, 1, RATE, RATE).unwrap();
+    let wave = Waveform::of(&sample);
+    let cells = ui::wave_dots(&wave, 4, 2);
+    // ¿Está encendido el punto (columna de puntos `c`, fila de puntos `d`)?
+    const BIT: [[u8; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];
+    let on = |c: usize, d: usize| cells[(d / 4) * 4 + c / 2] & BIT[c % 2][d % 4] != 0;
+    for c in 0..8 {
+        let lit: Vec<usize> = (0..8).filter(|&d| on(c, d)).collect();
+        if c < 4 {
+            // Por encima del centro (filas 0 a 3, con el centro dentro).
+            assert!(lit.iter().all(|&d| d <= 4), "columna {c}: {lit:?}");
+        } else {
+            assert!(lit.iter().all(|&d| d >= 3), "columna {c}: {lit:?}");
+        }
+    }
+    assert!(on(1, 0) && on(2, 0), "el pico arriba: {cells:?}");
+    assert!(on(5, 7) && on(6, 7), "el valle abajo: {cells:?}");
+    assert!(!on(0, 0) && !on(3, 0), "{cells:?}");
+}
+
+/// Los colores de la onda columna a columna (los de las celdas con algo
+/// dibujado en las filas de la onda).
+fn wave_colors(buffer: &Buffer, rows: std::ops::Range<u16>) -> Vec<Vec<Color>> {
+    (1..buffer.area.width - 1)
+        .map(|x| {
+            let mut colors: Vec<Color> = rows
+                .clone()
+                .filter(|&y| buffer[(x, y)].symbol() != " ")
+                .map(|y| buffer[(x, y)].fg)
+                .collect();
+            colors.dedup();
+            colors
+        })
+        .collect()
+}
+
+#[test]
+fn gaps_and_overlaps_look_the_same_in_dots_and_bars() {
+    use crate::theme::{WaveStyle, set_wave};
+    // Un hueco (de 2000 a 2500) y un solape (de 3500 a 4000), con el
+    // final suelto del primero (`]`).
+    let mut view = waveform_view(None);
+    view.tracks[0].slices = vec![0..2000, 2500..4000, 3500..6000];
+    set_wave(Some(WaveStyle::Bars));
+    let bars = draw_widget(ui::SamplePanel(&view), 82, 12);
+    set_wave(Some(WaveStyle::Dots));
+    let dots = draw_widget(ui::SamplePanel(&view), 82, 12);
+    let (b, d) = (text(&bars), text(&dots));
+    assert!(b.contains("1 hueco · 1 solape"), "{b}");
+    // El título y la fila de los números, iguales.
+    assert_eq!(b.lines().next(), d.lines().next());
+    assert_eq!(b.lines().nth(1), d.lines().nth(1));
+    assert!(d.lines().nth(1).unwrap().contains(']'), "{d}");
+    // Cada columna, del mismo color en los dos dibujos: apagado en el
+    // hueco, el de los avisos en el solape, el de los cortes en las
+    // marcas.
+    assert_eq!(wave_colors(&bars, 2..11), wave_colors(&dots, 2..11));
+    let colors = wave_colors(&dots, 2..11);
+    assert!(colors.iter().any(|c| c == &[Color::DarkGray]), "{colors:?}");
+    assert!(colors.iter().any(|c| c == &[Color::Yellow]), "{colors:?}");
+}
+
+#[test]
+fn low_power_keeps_bars_unless_the_wave_is_set_and_ascii_degrades() {
+    use crate::theme::{WaveStyle, set_low_power, set_wave};
+    let view = waveform_view(Some(1));
+    let draw = || draw_widget(ui::SamplePanel(&view), 62, 12);
+    set_wave(Some(WaveStyle::Bars));
+    let bars = draw();
+    set_wave(None);
+    let dots = draw();
+    assert_ne!(bars, dots);
+    // Con el bajo consumo y sin fijar `onda`: barras, como antes.
+    set_low_power(true);
+    assert_eq!(draw(), bars);
+    // Fijada a puntos, puntos también con el bajo consumo.
+    set_wave(Some(WaveStyle::Dots));
+    assert_eq!(draw(), dots);
+    set_low_power(false);
+    // Con ASCII, barras de ASCII en los dos modos (sin Braille).
     crate::theme::set_ascii(true);
-    let mut buffer = draw_widget(ui::SamplePanel(&view), 62, 12);
-    crate::screen::to_ascii(&mut buffer);
+    let mut ascii = Vec::new();
+    for wave in [WaveStyle::Dots, WaveStyle::Bars] {
+        set_wave(Some(wave));
+        let mut buffer = draw();
+        crate::screen::to_ascii(&mut buffer);
+        let screen = text(&buffer);
+        assert!(
+            screen.chars().all(|c| c.is_ascii() || c == '·' || c == 'á'),
+            "{screen}"
+        );
+        assert!(screen.contains('#'), "{screen}");
+        ascii.push(buffer);
+    }
     crate::theme::set_ascii(false);
-    let screen = text(&buffer);
-    assert!(
-        screen.chars().all(|c| c.is_ascii() || c == '·' || c == 'á'),
-        "{screen}"
-    );
-    assert!(screen.contains('#'), "{screen}");
-    // La vista previa del explorador, igual: barras, sin Braille.
-    let mut buffer = Buffer::empty(ratatui::layout::Rect::new(0, 0, 40, 6));
-    ui::draw_waveform(
-        &view.tracks[0].waveform,
-        buffer.area,
-        &mut buffer,
-        Color::Gray,
-    );
-    let screen = text(&buffer);
-    assert!(screen.contains('█'), "{screen}");
-    assert!(
-        !screen
-            .chars()
-            .any(|c| ('\u{2800}'..='\u{28FF}').contains(&c)),
-        "{screen}"
-    );
+    assert_eq!(ascii[0], ascii[1]);
+}
+
+#[test]
+fn the_preview_follows_the_wave_style() {
+    use crate::theme::{WaveStyle, set_wave};
+    let view = waveform_view(None);
+    let draw = || {
+        let mut buffer = Buffer::empty(ratatui::layout::Rect::new(0, 0, 40, 6));
+        ui::draw_waveform(
+            &view.tracks[0].waveform,
+            buffer.area,
+            &mut buffer,
+            Color::Gray,
+        );
+        text(&buffer)
+    };
+    let braille = |s: &str| s.chars().any(|c| ('\u{2801}'..='\u{28FF}').contains(&c));
+    let screen = draw();
+    assert!(braille(&screen) && !screen.contains('█'), "{screen}");
+    set_wave(Some(WaveStyle::Bars));
+    let screen = draw();
+    assert!(!braille(&screen) && screen.contains('█'), "{screen}");
+}
+
+#[test]
+fn the_dots_are_computed_once_per_wave_and_size() {
+    let view = waveform_view(Some(1));
+    let before = ui::wave_dots_built();
+    let first = draw_widget(ui::SamplePanel(&view), 62, 12);
+    assert_eq!(ui::wave_dots_built(), before + 1);
+    // Otro cuadro igual (aunque suene otro corte): de la caché.
+    for _ in 0..5 {
+        assert_eq!(draw_widget(ui::SamplePanel(&view), 62, 12), first);
+    }
+    let _ = draw_widget(ui::SamplePanel(&waveform_view(None)), 62, 12);
+    // `waveform_view` hace otro resumen: otra dirección (o la misma con
+    // los mismos tramos, que también vale).
+    let after_other = ui::wave_dots_built();
+    assert!(after_other <= before + 2);
+    // Otro ancho, otra vez.
+    let _ = draw_widget(ui::SamplePanel(&view), 70, 12);
+    assert_eq!(ui::wave_dots_built(), after_other + 1);
+    let _ = draw_widget(ui::SamplePanel(&view), 70, 12);
+    assert_eq!(ui::wave_dots_built(), after_other + 1);
+}
+
+#[test]
+fn the_wave_style_changes_live_from_the_view_menu() {
+    use crate::palette::Action;
+    use crate::theme::{WaveStyle, wave_style};
+    let (_, mut app, _engine) = open("onda_en_caliente", Some(SONG));
+    assert_eq!(wave_style(), WaveStyle::Dots);
+    let _ = app.run_action(Action::WaveStyle);
+    assert_eq!(wave_style(), WaveStyle::Bars);
+    let message = app.view().message;
+    assert!(message.contains("barras"), "{message}");
+    let braille = |s: &str| s.chars().any(|c| ('\u{2801}'..='\u{28FF}').contains(&c));
+    let screen = text(&draw(&mut app, 120, 40));
+    assert!(!braille(&screen), "{screen}");
+    let _ = app.run_action(Action::WaveStyle);
+    assert_eq!(wave_style(), WaveStyle::Dots);
+    let screen = text(&draw(&mut app, 120, 40));
+    assert!(braille(&screen), "{screen}");
+    // Con el bajo consumo (barras), la acción fija los puntos.
+    let config = crate::config::Config::parse("[interfaz]\nbajo_consumo = true\n", false, "c");
+    app.set_config(&config);
+    assert_eq!(wave_style(), WaveStyle::Bars);
+    let _ = app.run_action(Action::WaveStyle);
+    assert_eq!(wave_style(), WaveStyle::Dots);
+    // Y la configuración de nuevo (sin `onda`) vuelve a lo de por defecto.
+    app.set_config(&crate::config::Config::default());
+    assert_eq!(wave_style(), WaveStyle::Dots);
+    // Está en Ver › Dibujo.
+    assert_eq!(crate::menu::submenu_of(Action::WaveStyle), Some("Dibujo"));
 }
 
 #[test]

@@ -820,6 +820,7 @@ impl App {
         self.viz_hz = config.interface.viz_rate();
         self.low_power = config.interface.low_power;
         crate::theme::set_low_power(self.low_power);
+        crate::theme::set_wave(config.interface.wave);
         self.bar_marks = config.interface.ruler_marks;
         self.bar_subcell = config.interface.ruler_subcell;
         self.viz_cache.replace(None);
@@ -4273,6 +4274,23 @@ impl App {
             Action::FloatDown => self.move_float(0, 1),
             Action::FloatLeft => self.move_float(-1, 0),
             Action::FloatRight => self.move_float(1, 0),
+            Action::WaveStyle => {
+                use crate::theme::WaveStyle;
+                // Lo contrario de lo que se ve, fijado en la sesión (con el
+                // bajo consumo, también).
+                let next = match crate::theme::wave_style() {
+                    WaveStyle::Dots => WaveStyle::Bars,
+                    WaveStyle::Bars => WaveStyle::Dots,
+                };
+                crate::theme::set_wave(Some(next));
+                self.message = match next {
+                    WaveStyle::Bars => "onda en barras".into(),
+                    WaveStyle::Dots if crate::theme::ascii() => {
+                        "onda en puntos (en ASCII se ven barras)".into()
+                    }
+                    WaveStyle::Dots => "onda en puntos".into(),
+                };
+            }
             Action::SpectrumStyle => {
                 use crate::viz::master::Look;
                 self.spectrum_look = match self.spectrum_look {

@@ -237,8 +237,53 @@ thread_local! {
     static THEME: Cell<Theme> = Cell::new(Theme::default());
     /// Dibujar sin Braille ni bloques: solo ASCII (ver [`set_ascii`]).
     static ASCII: Cell<bool> = const { Cell::new(false) };
-    /// `[interfaz] bajo_consumo`: sin Braille en el scope ni las ruedas.
+    /// `[interfaz] bajo_consumo`: sin Braille en el scope ni las ruedas
+    /// (ni en la onda, si `onda` no se fija).
     static LOW_POWER: Cell<bool> = const { Cell::new(false) };
+    /// `[interfaz] onda`, si se fija (`None`: puntos, o barras con el bajo
+    /// consumo).
+    static WAVE: Cell<Option<WaveStyle>> = const { Cell::new(None) };
+}
+
+/// Cómo se dibuja la onda de los samples (`[interfaz] onda`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaveStyle {
+    /// Puntos Braille, 2×4 por celda (`"puntos"`).
+    Dots,
+    /// Barras de bloques, una por columna (`"barras"`).
+    Bars,
+}
+
+impl WaveStyle {
+    /// Los nombres de `[interfaz] onda`.
+    pub const NAMES: [(&str, WaveStyle); 2] =
+        [("puntos", WaveStyle::Dots), ("barras", WaveStyle::Bars)];
+}
+
+/// La onda como se ha pedido (`None`: lo de por defecto).
+pub fn set_wave(style: Option<WaveStyle>) {
+    WAVE.with(|w| w.set(style));
+}
+
+/// Lo pedido en `[interfaz] onda` (o en la sesión).
+pub fn wave() -> Option<WaveStyle> {
+    WAVE.with(Cell::get)
+}
+
+/// Cómo se dibuja la onda de verdad (sin contar el ASCII): lo fijado o,
+/// sin fijar, puntos (barras con el bajo consumo).
+pub fn wave_style() -> WaveStyle {
+    wave().unwrap_or(if LOW_POWER.with(Cell::get) {
+        WaveStyle::Bars
+    } else {
+        WaveStyle::Dots
+    })
+}
+
+/// Si la onda va en puntos Braille: lo de [`wave_style`] y que haya
+/// Unicode (en ASCII, siempre barras de ASCII).
+pub fn wave_dots() -> bool {
+    !ascii() && wave_style() == WaveStyle::Dots
 }
 
 /// El modo de bajo consumo (`[interfaz] bajo_consumo`).

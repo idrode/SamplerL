@@ -430,6 +430,9 @@ pub struct InterfaceConfig {
     pub editor_rows: u16,
     /// Cómo se dibuja el espectro del master (`espectro`).
     pub spectrum: crate::viz::master::Look,
+    /// Cómo se dibuja la onda de los samples (`onda`; `None`: puntos, o
+    /// barras con `bajo_consumo`).
+    pub wave: Option<crate::theme::WaveStyle>,
     /// Modo de bajo consumo (`bajo_consumo`): ver [`LOW_POWER_REFRESH`].
     pub low_power: bool,
     /// Cómo se dibuja la ventana del espectro estéreo (`espectro_modo`).
@@ -450,6 +453,7 @@ impl Default for InterfaceConfig {
             explorer_width: 0,
             editor_rows: 0,
             spectrum: crate::viz::master::Look::Fill,
+            wave: None,
             low_power: false,
             stereo_mode: crate::viz::stereo::Mode::Field,
             ruler_marks: crate::bar_line::Marks::None,
@@ -476,7 +480,8 @@ pub const VIZ_HZ: std::ops::RangeInclusive<u32> = 1..=60;
 /// Con `bajo_consumo`, el refresco como mucho: la mitad de lo de siempre.
 /// Además, el scope y el espectro del master van como mucho a la mitad de
 /// ese refresco (ver [`InterfaceConfig::viz_rate`]), las visualizaciones
-/// del script se recalculan uno de cada dos cuadros y el scope y las ruedas sin Braille.
+/// del script se recalculan uno de cada dos cuadros, el scope y las ruedas
+/// van sin Braille y la onda en barras (si `onda` no se fija).
 pub const LOW_POWER_REFRESH: u32 = 15;
 
 /// Si el sistema dice que la terminal es UTF-8 (`LC_ALL`, `LC_CTYPE` o
@@ -528,6 +533,7 @@ const INTERFACE_NAMES: &[&str] = &[
     "explorador",
     "ancho_explorador",
     "alto_editor",
+    "onda",
     "espectro",
     "bajo_consumo",
     "espectro_modo",
@@ -569,13 +575,18 @@ const INTERFACE_KEYS: &[(&str, &str, &str)] = &[
         "`0`",
     ),
     (
+        "onda",
+        "cómo se dibuja la onda de los samples (en su panel, en la ventana sin editor y en la vista previa del explorador): `\"puntos\"` (Braille, 2×4 puntos por celda: cuatro veces más alto que las barras) o `\"barras\"` (bloques, una por columna). Sin ponerla, puntos, y barras con `bajo_consumo`; puesta, manda también con `bajo_consumo`. Con `ascii`, siempre barras en ASCII. Ver › Dibujo › «Onda: puntos o barras» la cambia en la sesión",
+        "`\"puntos\"`",
+    ),
+    (
         "espectro",
         "cómo se dibuja el espectro del master en su panel: `\"relleno\"` o `\"linea\"` (puntos Braille), `\"barras\"` (bloques: lo que menos gasta) o `\"espectrograma\"` (el historial, que se desplaza a la izquierda, con la intensidad en la densidad de los puntos y en el color). Siempre con escala logarítmica y su eje de frecuencias",
         "`\"relleno\"`",
     ),
     (
         "bajo_consumo",
-        "menos CPU y menos trabajo para la terminal (para la batería de un portátil): como mucho 15 cuadros por segundo, el scope y el espectro del master como mucho a la mitad (`visuales_hz` hasta 7), las visualizaciones del script recalculadas uno de cada dos cuadros y el scope y las ruedas sin Braille. La entrada y el audio no cambian",
+        "menos CPU y menos trabajo para la terminal (para la batería de un portátil): como mucho 15 cuadros por segundo, el scope y el espectro del master como mucho a la mitad (`visuales_hz` hasta 7), las visualizaciones del script recalculadas uno de cada dos cuadros, el scope y las ruedas sin Braille y la onda en barras (si no se fija `onda`). La entrada y el audio no cambian",
         "`false`",
     ),
     (
@@ -1808,14 +1819,16 @@ impl Config {
                                     "[interfaz] regla_subcelda: \"media\" u \"octavos\"".into(),
                                 ),
                             },
-                            // Ya no existe: la onda de los samples va siempre
-                            // en barras. Una configuración antigua no se
-                            // rompe: se avisa y se sigue.
-                            "onda" => config.warnings.push(
-                                "[interfaz] onda ya no existe (la onda de los samples va siempre \
-                                 en barras): se ignora; puedes quitarla"
-                                    .into(),
-                            ),
+                            "onda" => match value.as_str().and_then(|v| {
+                                crate::theme::WaveStyle::NAMES
+                                    .iter()
+                                    .find(|(name, _)| *name == v)
+                            }) {
+                                Some((_, style)) => config.interface.wave = Some(*style),
+                                None => config
+                                    .warnings
+                                    .push("[interfaz] onda: \"puntos\" o \"barras\"".into()),
+                            },
                             _ => config.warnings.push(format!(
                                 "[interfaz] «{key}» no existe (hay: {})",
                                 INTERFACE_NAMES.join(", ")
@@ -2494,17 +2507,26 @@ mod tests {
         let c = Config::parse("[interfaz]\nespectro_modo = \"x\"\n", false, "c");
         assert_eq!(c.interface.stereo_mode, crate::viz::stereo::Mode::Field);
         assert!(c.warnings[0].contains("espectro_modo"));
-        // `onda` ya no existe (la onda va siempre en barras): una
-        // configuración antigua se lee entera, con un aviso.
-        for value in ["\"puntos\"", "\"barras\"", "3"] {
+        // `onda`: sin ponerla, nada fijado (puntos, o barras con el bajo
+        // consumo); puesta, lo que diga; un valor que no existe avisa y
+        // el resto se lee.
+        use crate::theme::WaveStyle;
+        assert_eq!(Config::default().interface.wave, None);
+        for (value, wave, warnings) in [
+            ("\"puntos\"", Some(WaveStyle::Dots), 0),
+            ("\"barras\"", Some(WaveStyle::Bars), 0),
+            ("3", None, 1),
+            ("\"lineas\"", None, 1),
+        ] {
             let c = Config::parse(
-                &format!("[interfaz]\nonda = {value}\nrefresco = 20\n"),
+                &format!("[interfaz]\nonda = {value}\nrefresco = 20\nbajo_consumo = true\n"),
                 false,
                 "c",
             );
             assert_eq!(c.interface.refresh, 20);
-            assert_eq!(c.warnings.len(), 1, "{:?}", c.warnings);
-            assert!(c.warnings[0].contains("onda ya no existe"));
+            assert!(c.interface.low_power);
+            assert_eq!(c.interface.wave, wave, "{value}");
+            assert_eq!(c.warnings.len(), warnings, "{:?}", c.warnings);
         }
     }
 
