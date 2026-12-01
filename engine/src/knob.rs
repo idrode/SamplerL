@@ -15,13 +15,19 @@
 //!   [`RETURN_SECONDS`]; sobre un valor fijo se queda donde se dejó
 //!   ([`KnobMap::latch`]).
 //!
-//! - **El gesto** ([`GESTURE`]): una ranura más, fuera de la tabla, para
-//!   ajustar un número del código con el ratón mientras suena. Su destino
-//!   entra ya ([`crate::Controller::gesture`]), no al compás; manda sobre
-//!   los mandos MIDI del mismo parámetro y se queda donde se deja. Se
-//!   retira con el lote de la carga que trae el texto con el valor nuevo
-//!   ([`crate::Batch::release_gesture`]), al empezar el compás: el
-//!   parámetro pasa de su valor al mismo valor escrito, sin salto.
+//! - **El gesto** ([`GESTURES`] ranuras): para ajustar un número del código
+//!   con el ratón mientras suena. Cada ranura es un parámetro (un número
+//!   puede mover varios: una variable que va a dos sitios). Su destino entra
+//!   ya ([`crate::Controller::gesture`]), no al compás; manda sobre los
+//!   mandos MIDI del mismo parámetro y se queda donde se deja. Se retira con
+//!   el lote de la carga que trae el texto con el valor nuevo
+//!   ([`crate::Batch::release_gestures`]), al empezar el compás: el
+//!   parámetro pasa de su valor al mismo valor escrito. Quitado o retirado,
+//!   no salta: su peso baja a 0 en [`GESTURE_RETURN_SECONDS`] (si el valor
+//!   escrito no coincide con el último en vivo, es un empalme suavizado).
+//!   Desde el hilo de control, [`LiveQueue`] junta los valores que llegan
+//!   antes de poder mandarlos (solo cuenta el último de cada ranura) y los
+//!   manda a [`LIVE_RATE`] por segundo como mucho.
 //!
 //! Todo es de tamaño fijo y `Copy`: el hilo de audio no reserva nada.
 
@@ -29,10 +35,17 @@ use crate::automation::mix;
 
 /// Mandos asignados como mucho.
 pub const MAX_KNOBS: usize = 16;
-/// La ranura del gesto (ajustar un número con el ratón), tras los mandos.
-pub const GESTURE: usize = MAX_KNOBS;
+/// Ranuras del gesto (ajustar un número con el ratón), tras los mandos: los
+/// parámetros que un mismo gesto puede mover a la vez.
+pub const GESTURES: usize = 8;
 /// Mandos y gesto.
-const SLOTS: usize = MAX_KNOBS + 1;
+const SLOTS: usize = MAX_KNOBS + GESTURES;
+/// Lo que tarda un gesto quitado o retirado en devolver el parámetro a su
+/// valor (fundido del peso, sin salto).
+pub const GESTURE_RETURN_SECONDS: f32 = 0.02;
+/// Valores del gesto por segundo como mucho (por ranura) desde el hilo de
+/// control ([`LiveQueue`]).
+pub const LIVE_RATE: f32 = 60.0;
 /// Lo que tarda el valor del mando en seguir al CC.
 pub const KNOB_SMOOTHING_SECONDS: f32 = 0.03;
 /// Lo que tarda el mando en mandar desde que se mueve.
@@ -112,7 +125,8 @@ impl KnobLive {
     /// El valor y el peso del mando que mueve `target`, si alguno manda
     /// (el gesto, antes que los mandos).
     pub fn find(&self, target: KnobTarget) -> Option<(f32, f32)> {
-        std::iter::once(&self.entries[GESTURE])
+        self.entries[MAX_KNOBS..]
+            .iter()
             .chain(&self.entries[..MAX_KNOBS])
             .flatten()
             .find(|(t, _, _)| *t == target)
@@ -157,10 +171,12 @@ pub(crate) struct KnobState {
     pub map: Knobs,
     pub pending: Option<Knobs>,
     pub staged: Option<Knobs>,
-    /// El gesto (ver la cabecera) y si un lote lo retira al compás.
-    gesture: Option<KnobMap>,
-    pub release_pending: bool,
-    pub release_staged: bool,
+    /// Las ranuras del gesto (ver la cabecera), las que se están yendo
+    /// (fundido del peso) y las que un lote retira al compás (una máscara).
+    gesture: [Option<KnobMap>; GESTURES],
+    leaving: [bool; GESTURES],
+    pub release_pending: u8,
+    pub release_staged: u8,
     /// Lo último que llegó del CC (0 a 1) y lo que suena (suavizado).
     value: [f32; SLOTS],
     smoothed: [f32; SLOTS],
@@ -176,9 +192,10 @@ impl Default for KnobState {
             map: [None; MAX_KNOBS],
             pending: None,
             staged: None,
-            gesture: None,
-            release_pending: false,
-            release_staged: false,
+            gesture: [None; GESTURES],
+            leaving: [false; GESTURES],
+            release_pending: 0,
+            release_staged: 0,
             value: [0.0; SLOTS],
             smoothed: [0.0; SLOTS],
             weight: [0.0; SLOTS],
@@ -212,36 +229,58 @@ impl KnobState {
         self.map = map;
     }
 
-    /// El gesto: su destino (`None` lo quita ya) y su valor (de 0 a 1).
-    /// Un destino nuevo empieza desde el valor, sin glide.
-    pub fn set_gesture(&mut self, map: Option<KnobMap>, value: f32) {
-        if self.gesture.map(|m| m.target) != map.map(|m| m.target) {
-            self.weight[GESTURE] = 0.0;
-            self.idle[GESTURE] = None;
-        } else if map.is_some() {
-            // Otro gesto sobre lo mismo antes de que entre la carga del
-            // anterior: manda él, y su carga lo retirará.
-            self.release_pending = false;
+    /// La ranura `slot` del gesto: su destino (`None` lo quita, con un
+    /// fundido) y su valor (de 0 a 1). Un destino nuevo empieza desde el
+    /// valor, sin glide.
+    pub fn set_gesture(&mut self, slot: usize, map: Option<KnobMap>, value: f32) {
+        if slot >= GESTURES {
+            return;
         }
-        self.gesture = map;
-        if map.is_some() {
-            self.moved(GESTURE, value);
-        } else {
-            self.release_pending = false;
-            self.release_staged = false;
+        let i = MAX_KNOBS + slot;
+        let bit = 1u8 << slot;
+        match map {
+            Some(map) => {
+                if self.gesture[slot].map(|m| m.target) != Some(map.target) {
+                    self.weight[i] = 0.0;
+                    self.idle[i] = None;
+                }
+                // Otro valor antes de que entre la carga que lo retiraba:
+                // manda él, y su carga lo retirará.
+                self.release_pending &= !bit;
+                self.release_staged &= !bit;
+                self.leaving[slot] = false;
+                self.gesture[slot] = Some(map);
+                self.moved(i, value);
+            }
+            None => {
+                self.release_pending &= !bit;
+                self.release_staged &= !bit;
+                if self.gesture[slot].is_some() {
+                    self.leaving[slot] = true;
+                }
+            }
         }
     }
 
-    /// Al empezar el compás: si un lote lo pidió, el gesto se retira.
+    /// Al empezar el compás: las ranuras que pidió un lote se retiran (con
+    /// su fundido).
     pub fn release_due(&mut self) {
-        if std::mem::take(&mut self.release_pending) {
-            self.set_gesture(None, 0.0);
+        let mask = std::mem::take(&mut self.release_pending);
+        for slot in 0..GESTURES {
+            if mask & (1 << slot) != 0 {
+                self.set_gesture(slot, None, 0.0);
+            }
         }
+    }
+
+    /// Alguna ranura del gesto tiene destino (también yéndose).
+    pub fn gesturing(&self) -> bool {
+        self.gesture.iter().any(Option::is_some)
     }
 
     fn map_of(&self, i: usize) -> Option<KnobMap> {
-        if i == GESTURE {
-            self.gesture
+        if i >= MAX_KNOBS {
+            self.gesture[i - MAX_KNOBS]
         } else {
             self.map[i]
         }
@@ -251,7 +290,7 @@ impl KnobState {
     /// asignados ni gesto, nada (y nada que calcular).
     pub fn advance(&mut self, frames: usize, sample_rate: u32) -> KnobLive {
         let mut live = KnobLive::default();
-        if self.gesture.is_none() && self.map.iter().all(Option::is_none) {
+        if !self.gesturing() && self.map.iter().all(Option::is_none) {
             return live;
         }
         let rate = sample_rate as f32;
@@ -262,13 +301,23 @@ impl KnobState {
         for i in 0..SLOTS {
             let Some(map) = self.map_of(i) else { continue };
             let Some(idle) = self.idle[i] else { continue };
-            let (follow, takeover) = if i == GESTURE {
+            let gesture = i >= MAX_KNOBS;
+            let (follow, takeover) = if gesture {
                 (gesture_follow, GESTURE_TAKEOVER_SECONDS)
             } else {
                 (follow, TAKEOVER_SECONDS)
             };
             self.smoothed[i] += (self.value[i] - self.smoothed[i]) * follow;
-            if idle < hold || map.latch {
+            if gesture && self.leaving[i - MAX_KNOBS] {
+                self.weight[i] = (self.weight[i] - n / (GESTURE_RETURN_SECONDS * rate)).max(0.0);
+                if self.weight[i] == 0.0 {
+                    let slot = i - MAX_KNOBS;
+                    self.gesture[slot] = None;
+                    self.leaving[slot] = false;
+                    self.idle[i] = None;
+                    continue;
+                }
+            } else if idle < hold || map.latch {
                 self.weight[i] = (self.weight[i] + n / (takeover * rate)).min(1.0);
             } else {
                 self.weight[i] = (self.weight[i] - n / (RETURN_SECONDS * rate)).max(0.0);
@@ -293,6 +342,104 @@ impl KnobState {
             }
         }
         live
+    }
+}
+
+/// Lo que espera turno en una ranura del gesto.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Waiting {
+    Set(KnobMap, f32),
+    Clear,
+}
+
+/// La cola del gesto en el hilo de control: junta lo que llega (solo
+/// cuenta lo último de cada ranura) y lo manda por la cola de órdenes del
+/// motor a [`LIVE_RATE`] por segundo como mucho por ranura. Si la cola de
+/// órdenes está llena, lo de esa ranura sigue esperando (y lo que llegue
+/// después lo sustituye): nunca bloquea, y es de tamaño fijo.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LiveQueue {
+    waiting: [Option<Waiting>; GESTURES],
+    sent: [Option<std::time::Instant>; GESTURES],
+    /// Valores sustituidos por otro antes de salir (para los tests).
+    merged: u64,
+    /// Órdenes mandadas al motor.
+    delivered: u64,
+}
+
+impl LiveQueue {
+    /// La ranura `slot` a `value` (de 0 a 1; lo que no es un número, 0)
+    /// sobre `map`.
+    pub fn set(&mut self, slot: usize, map: KnobMap, value: f32) {
+        let value = if value.is_finite() {
+            value.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self.put(slot, Waiting::Set(map, value));
+    }
+
+    /// Quita la ranura `slot` (con el fundido del motor).
+    pub fn clear(&mut self, slot: usize) {
+        self.put(slot, Waiting::Clear);
+    }
+
+    fn put(&mut self, slot: usize, what: Waiting) {
+        if slot >= GESTURES {
+            return;
+        }
+        if self.waiting[slot].replace(what).is_some() {
+            self.merged += 1;
+        }
+    }
+
+    /// Queda algo por mandar.
+    pub fn pending(&self) -> bool {
+        self.waiting.iter().any(Option::is_some)
+    }
+
+    /// Manda lo que espera y ya le toca (`now`); con `force`, todo lo que
+    /// quepa, sin mirar el ritmo. Devuelve cuántas órdenes salieron.
+    pub fn flush(
+        &mut self,
+        controller: &mut crate::Controller,
+        now: std::time::Instant,
+        force: bool,
+    ) -> usize {
+        let every = std::time::Duration::from_secs_f32(1.0 / LIVE_RATE);
+        let mut out = 0;
+        for slot in 0..GESTURES {
+            let Some(what) = self.waiting[slot] else {
+                continue;
+            };
+            let due =
+                force || self.sent[slot].is_none_or(|s| now.saturating_duration_since(s) >= every);
+            if !due {
+                continue;
+            }
+            let result = match what {
+                Waiting::Set(map, value) => controller.gesture(slot, Some(map), value),
+                Waiting::Clear => controller.gesture(slot, None, 0.0),
+            };
+            match result {
+                Ok(()) => {
+                    self.waiting[slot] = None;
+                    self.sent[slot] = Some(now);
+                    self.delivered += 1;
+                    out += 1;
+                }
+                // Llena: espera a la próxima vez.
+                Err(crate::SendError::QueueFull) => break,
+                // Un destino que no existe: se tira.
+                Err(_) => self.waiting[slot] = None,
+            }
+        }
+        out
+    }
+
+    /// Valores sustituidos antes de salir y órdenes mandadas.
+    pub fn counts(&self) -> (u64, u64) {
+        (self.merged, self.delivered)
     }
 }
 
@@ -404,7 +551,7 @@ mod tests {
             max: 20000.0,
             ..cutoff(true)[0].unwrap()
         };
-        state.set_gesture(Some(gesture), 1.0);
+        state.set_gesture(0, Some(gesture), 1.0);
         for _ in 0..20 {
             state.advance(256, RATE);
         }
@@ -415,18 +562,28 @@ mod tests {
         }
         assert_eq!(state.live().find(target), Some((20000.0, 1.0)));
         // El lote lo pide; hasta el compás, sigue.
-        state.release_pending = true;
+        state.release_pending = 1;
         state.advance(256, RATE);
         assert_eq!(state.live().find(target).map(|f| f.0), Some(20000.0));
         state.release_due();
-        state.advance(256, RATE);
+        // Se va con un fundido de 20 ms (960 frames), sin saltar.
+        let leaving = state.advance(256, RATE).find(target).unwrap();
+        assert_eq!(leaving.0, 20000.0);
+        assert!(leaving.1 > 0.0 && leaving.1 < 1.0, "{leaving:?}");
+        for _ in 0..4 {
+            state.advance(256, RATE);
+        }
         // Vuelve a mandar el mando MIDI.
         assert_eq!(state.live().find(target), Some((200.0, 1.0)));
+        assert!(!state.gesturing());
         // Quitarlo ya también vale.
-        state.set_gesture(Some(gesture), 0.0);
-        state.set_gesture(None, 0.0);
+        state.set_gesture(0, Some(gesture), 0.0);
+        state.set_gesture(0, None, 0.0);
+        for _ in 0..5 {
+            state.advance(256, RATE);
+        }
         assert_eq!(state.live().find(target), Some((200.0, 1.0)));
-        assert!(!state.release_pending);
+        assert_eq!(state.release_pending, 0);
     }
 
     /// Lo que tarda el gesto en llegar al 90 % de un valor nuevo, en trozos
@@ -455,14 +612,168 @@ mod tests {
             }
         };
         // Al empezar (el mando entra), y un cambio a mitad del gesto.
-        state.set_gesture(Some(map), 1.0);
+        state.set_gesture(0, Some(map), 1.0);
         let start = reach(&mut state, 1.0, 0.0);
-        state.set_gesture(Some(map), 0.0);
+        state.set_gesture(0, Some(map), 0.0);
         let change = reach(&mut state, 0.0, 1.0);
         eprintln!(
             "latencia del gesto en el motor: al entrar {start:.1} ms, un cambio {change:.1} ms"
         );
         assert!(start <= 12.0, "{start}");
         assert!(change <= 40.0, "{change}");
+    }
+
+    fn gain_map() -> KnobMap {
+        KnobMap {
+            target: KnobTarget::Mix { track: 0, index: 0 },
+            min: 0.0,
+            max: 1.0,
+            curve: KnobCurve::Linear,
+            latch: true,
+        }
+    }
+
+    /// Lo que suena del gesto en el motor tras unos bloques.
+    fn heard(engine: &mut crate::Engine, target: KnobTarget) -> Option<(f32, f32)> {
+        let mut out = vec![0.0f32; 256 * 2];
+        for _ in 0..60 {
+            engine.process(&mut out, 2);
+        }
+        // El suavizado deja un resto de menos de una millonésima.
+        engine
+            .knobs_for_test()
+            .live()
+            .find(target)
+            .map(|(v, w)| ((v * 1e4).round() / 1e4, w))
+    }
+
+    #[test]
+    fn the_queue_merges_values_and_keeps_the_last() {
+        let (mut controller, mut engine) = crate::new_engine(RATE);
+        let mut queue = LiveQueue::default();
+        let now = std::time::Instant::now();
+        for v in [0.1, 0.2, 0.3, 0.4, 0.9] {
+            queue.set(0, gain_map(), v);
+        }
+        assert_eq!(queue.flush(&mut controller, now, false), 1);
+        assert_eq!(queue.counts(), (4, 1));
+        assert_eq!(
+            heard(&mut engine, gain_map().target).map(|h| h.0),
+            Some(0.9)
+        );
+        // Dos ranuras, una orden cada una.
+        let other = KnobMap {
+            target: KnobTarget::Mix { track: 1, index: 0 },
+            ..gain_map()
+        };
+        queue.set(0, gain_map(), 0.5);
+        queue.set(1, other, 0.25);
+        let later = now + std::time::Duration::from_millis(20);
+        assert_eq!(queue.flush(&mut controller, later, false), 2);
+        let live = {
+            heard(&mut engine, gain_map().target);
+            engine.knobs_for_test().live()
+        };
+        let near = |t: KnobTarget, v: f32| live.find(t).is_some_and(|h| (h.0 - v).abs() < 1e-4);
+        assert!(near(gain_map().target, 0.5));
+        assert!(near(other.target, 0.25));
+    }
+
+    #[test]
+    fn the_queue_respects_its_rate_and_never_blocks_when_full() {
+        let (mut controller, mut engine) = crate::new_engine(RATE);
+        let mut queue = LiveQueue::default();
+        let now = std::time::Instant::now();
+        queue.set(0, gain_map(), 0.2);
+        assert_eq!(queue.flush(&mut controller, now, false), 1);
+        // Antes de 1/60 s, espera (y lo que llega lo sustituye).
+        queue.set(0, gain_map(), 0.3);
+        queue.set(0, gain_map(), 0.6);
+        let soon = now + std::time::Duration::from_millis(5);
+        assert_eq!(queue.flush(&mut controller, soon, false), 0);
+        assert!(queue.pending());
+        // La cola de órdenes llena: no sale, no bloquea, sigue esperando.
+        while controller.move_knob(0, 0.5).is_ok() {}
+        let late = now + std::time::Duration::from_millis(40);
+        assert_eq!(queue.flush(&mut controller, late, false), 0);
+        assert!(queue.pending());
+        queue.set(0, gain_map(), 0.7);
+        // El motor vacía la cola; entonces sale el último.
+        let mut out = vec![0.0f32; 256 * 2];
+        engine.process(&mut out, 2);
+        assert_eq!(queue.flush(&mut controller, late, false), 1);
+        assert!(!queue.pending());
+        assert_eq!(
+            heard(&mut engine, gain_map().target).map(|h| h.0),
+            Some(0.7)
+        );
+    }
+
+    #[test]
+    fn the_queue_clamps_to_the_range_and_drops_nan() {
+        let (mut controller, mut engine) = crate::new_engine(RATE);
+        let mut queue = LiveQueue::default();
+        let now = std::time::Instant::now();
+        queue.set(0, gain_map(), 7.0);
+        queue.flush(&mut controller, now, true);
+        assert_eq!(
+            heard(&mut engine, gain_map().target).map(|h| h.0),
+            Some(1.0)
+        );
+        queue.set(0, gain_map(), f32::NAN);
+        queue.flush(&mut controller, now, true);
+        assert_eq!(
+            heard(&mut engine, gain_map().target).map(|h| h.0),
+            Some(0.0)
+        );
+        queue.set(0, gain_map(), f32::INFINITY);
+        queue.flush(&mut controller, now, true);
+        assert_eq!(
+            heard(&mut engine, gain_map().target).map(|h| h.0),
+            Some(0.0)
+        );
+        // Una ranura que no existe no hace nada.
+        queue.set(GESTURES, gain_map(), 0.5);
+        assert!(!queue.pending());
+    }
+
+    #[test]
+    fn several_gesture_slots_move_their_own_parameter_and_leave_smoothly() {
+        let mut state = KnobState::default();
+        let a = gain_map();
+        let b = KnobMap {
+            target: KnobTarget::Synth { track: 2, param: 0 },
+            ..gain_map()
+        };
+        state.set_gesture(0, Some(a), 1.0);
+        state.set_gesture(3, Some(b), 0.5);
+        for _ in 0..10 {
+            state.advance(256, RATE);
+        }
+        assert_eq!(state.live().find(a.target), Some((1.0, 1.0)));
+        assert_eq!(state.live().find(b.target), Some((0.5, 1.0)));
+        // Retirar solo la 3: la 0 sigue.
+        state.release_pending = 1 << 3;
+        state.release_due();
+        let mut last = 1.0;
+        for _ in 0..10 {
+            let w = state.advance(64, RATE).find(b.target).map_or(0.0, |f| f.1);
+            // El peso baja poco a poco (un paso de 64 frames es ~7 %).
+            assert!(last - w < 0.1, "{last} {w}");
+            last = w;
+        }
+        for _ in 0..10 {
+            state.advance(256, RATE);
+        }
+        assert_eq!(state.live().find(b.target), None);
+        assert_eq!(state.live().find(a.target), Some((1.0, 1.0)));
+        // Un valor nuevo cancela una retirada pendiente.
+        state.release_pending = 1;
+        state.set_gesture(0, Some(a), 0.2);
+        state.release_due();
+        for _ in 0..10 {
+            state.advance(256, RATE);
+        }
+        assert!(state.live().find(a.target).is_some());
     }
 }

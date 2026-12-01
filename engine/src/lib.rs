@@ -63,7 +63,7 @@ pub use grain::{GRAIN_PARAMS, Granular, Knob, MAX_GRAINS};
 pub use group::{Group, Groups, MAX_GROUPS};
 pub use instrument::{Adsr, Instrument, MAX_TUNE, MAX_VOICES};
 pub use key::{KeyAnalysis, KeyGuess, LOW_CONFIDENCE, detect_key};
-pub use knob::{KnobCurve, KnobLive, KnobMap, KnobTarget, Knobs, MAX_KNOBS};
+pub use knob::{GESTURES, KnobCurve, KnobLive, KnobMap, KnobTarget, Knobs, LiveQueue, MAX_KNOBS};
 pub use lane::{
     Lane, LaneCurve, LaneMode, LanePoint, Lanes, MAX_LANE_POINTS, MAX_LANE_STEPS, MAX_LANES,
 };

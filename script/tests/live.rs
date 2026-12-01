@@ -189,14 +189,14 @@ fn the_load_that_asks_for_it_releases_the_gesture_at_the_bar() {
     let loud = level(&mut engine, bar);
     let map = target(&host, source, 2, "1)").unwrap();
     let t = engine::KnobMap { ..map };
-    controller.gesture(Some(t), 0.0).unwrap();
+    controller.gesture(0, Some(t), 0.0).unwrap();
     level(&mut engine, bar / 8);
     let quiet = level(&mut engine, bar / 2);
     assert!(quiet < loud * 0.05, "el gesto manda ya: {quiet} {loud}");
     // La carga con el texto nuevo (gain 0) lo retira al compás: sigue en
     // silencio, ahora por el texto.
     let silent = source.replace("gain(1)", "gain(0)");
-    host.release_gesture();
+    host.release_gestures(1);
     host.load(&mut controller, &silent, "song.lua", &dir())
         .unwrap();
     let after = level(&mut engine, 2 * bar);

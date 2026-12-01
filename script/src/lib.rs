@@ -725,9 +725,9 @@ struct Stretched {
 }
 
 pub struct ScriptHost {
-    /// La próxima carga retira el gesto del motor al compás (ver
-    /// [`ScriptHost::release_gesture`]).
-    release_gesture: bool,
+    /// Las ranuras del gesto que la próxima carga retira del motor al
+    /// compás (ver [`ScriptHost::release_gestures`]).
+    release_gestures: u8,
     sample_rate: u32,
     time_limit: Duration,
     /// Memoria máxima del intérprete en una carga, en bytes.
@@ -787,7 +787,7 @@ impl ScriptHost {
     /// `sample_rate` es la del motor: los samples se cargan a esa frecuencia.
     pub fn new(sample_rate: u32) -> Self {
         ScriptHost {
-            release_gesture: false,
+            release_gestures: 0,
             sample_rate,
             time_limit: DEFAULT_TIME_LIMIT,
             memory_limit: DEFAULT_MEMORY_LIMIT,
@@ -1075,10 +1075,11 @@ impl ScriptHost {
         live::resolve(song, &self.slots, place, value, range)
     }
 
-    /// La próxima carga que llegue al motor retira el gesto en el compás en
-    /// que entra (lleva el texto con el número ya escrito); si falla, no.
-    pub fn release_gesture(&mut self) {
-        self.release_gesture = true;
+    /// La próxima carga que llegue al motor retira las ranuras del gesto de
+    /// la máscara en el compás en que entra (lleva el texto con el número ya
+    /// escrito); si falla, no.
+    pub fn release_gestures(&mut self, mask: u8) {
+        self.release_gestures |= mask;
     }
 
     /// Pista del motor asignada a cada nombre.
@@ -1126,7 +1127,7 @@ impl ScriptHost {
         name: &str,
         base_dir: &Path,
     ) -> Result<(), ScriptError> {
-        let release = std::mem::take(&mut self.release_gesture);
+        let release = std::mem::take(&mut self.release_gestures);
         let mut song = self.eval(source, name, base_dir)?;
         // Con variantes, sigue sonando la que sonaba (la A al principio).
         let mut other = song.alternate.take().map(|b| *b);
@@ -1183,8 +1184,8 @@ impl ScriptHost {
                 }
             }
         }
-        if release {
-            batch.release_gesture();
+        if release != 0 {
+            batch.release_gestures(release);
         }
         controller
             .apply(batch)
@@ -1365,7 +1366,7 @@ impl ScriptHost {
     /// de la evaluación (lo demás, vacío).
     fn eval_worker(&self) -> ScriptHost {
         ScriptHost {
-            release_gesture: false,
+            release_gestures: 0,
             sample_rate: self.sample_rate,
             time_limit: self.time_limit,
             memory_limit: self.memory_limit,

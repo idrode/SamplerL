@@ -524,7 +524,7 @@ impl App {
         live.sent = Some(now);
         self.adjust.live_sent += 1;
         let map = live.target.map;
-        if self.controller.gesture(Some(map), t).is_err()
+        if self.controller.gesture(0, Some(map), t).is_err()
             && let Some(g) = self.adjust.gesture.as_mut()
         {
             g.live = Err("el motor no lo recibe".into());
@@ -534,7 +534,7 @@ impl App {
     /// Quita el valor en vivo del motor ya (cancelado, sin cambios o la
     /// carga falló): vuelve a mandar lo cargado.
     fn live_off(&mut self) {
-        let _ = self.controller.gesture(None, 0.0);
+        let _ = self.controller.gesture(0, None, 0.0);
     }
 
     /// Escribe `text` en el sitio del número (deshaciendo lo que escribió
@@ -608,8 +608,8 @@ impl App {
             // El último valor, ya; y la carga lo retira al compás, con el
             // texto que lo dice.
             let t = live.target.position(g.stepper.value());
-            let _ = self.controller.gesture(Some(live.target.map), t);
-            self.host.release_gesture();
+            let _ = self.controller.gesture(0, Some(live.target.map), t);
+            self.host.release_gestures(1);
             let bar = self.status.map_or(0, |s| s.bar);
             self.adjust.released = Some((live.target.map.target, bar));
         }

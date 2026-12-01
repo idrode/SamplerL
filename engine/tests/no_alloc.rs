@@ -1779,19 +1779,19 @@ fn the_audio_thread_never_allocates() {
             for step in 0..60 {
                 if step % 2 == 0 {
                     controller
-                        .gesture(knob(target, true), (step % 50) as f32 / 50.0)
+                        .gesture(0, knob(target, true), (step % 50) as f32 / 50.0)
                         .unwrap();
                 }
                 engine.process(&mut out, 2);
             }
             if k == 1 {
-                controller.gesture(None, 0.0).unwrap();
+                controller.gesture(0, None, 0.0).unwrap();
             }
         }
     });
     assert_eq!(n, 0, "reservas con el gesto");
     let mut batch = engine::Batch::new();
-    batch.release_gesture();
+    batch.release_gestures(1);
     controller.apply(batch).unwrap();
     let n = counted(|| {
         for _ in 0..400 {
@@ -2279,6 +2279,110 @@ fn the_audio_thread_never_allocates() {
         }
     });
     assert_eq!(n, 0, "reservas al cambiar la tabla de lanes sonando");
+
+    // Ajustar números en vivo: los valores de los puntos de las lanes y los
+    // valores por golpe de un patrón entran ya (sin esperar al compás), a
+    // 60 por segundo, con todo sonando.
+    let mut tables: Vec<Box<engine::Lanes>> = (0..40)
+        .map(|k| Box::new(lane_table(k as f32 * 10.0)))
+        .collect();
+    let mut patterns: Vec<Pattern> = (0..40).map(|k| laned((k % 2) as u8 * 2)).collect();
+    // (Solo cuenta el motor: el hilo de control suelta las tablas y los
+    // patrones viejos al recoger la basura.)
+    let mut n = 0;
+    for (table, pattern) in tables.drain(..).zip(patterns.drain(..)) {
+        controller.set_lanes_now(table).unwrap();
+        controller.set_pattern_now(4, pattern).unwrap();
+        n += counted(|| {
+            for _ in 0..2 {
+                engine.process(&mut out, 2);
+            }
+        });
+    }
+    assert_eq!(n, 0, "reservas con lanes y patrones en vivo");
+
+    // El gesto en varias ranuras a la vez (efecto, volumen, envío, bus y
+    // sintetizador) por la cola que junta los valores, más deprisa que su
+    // ritmo y con la cola de órdenes llena a ratos; una ranura quitada a
+    // mitad, y el parámetro desapareciendo mientras se mueve (la pista 4
+    // pasa a un patrón con un solo efecto y la 5 se queda sin patrón).
+    let one_fx = Pattern::from_steps(long.clone(), &thirds, [Some(Step::new(0)); STEPS])
+        .unwrap()
+        .with_fx(&[Fx::lowpass(1000.0)])
+        .unwrap();
+    let mut one_fx = Some(one_fx);
+    let live = |target| engine::KnobMap {
+        target,
+        min: 0.1,
+        max: 1.0,
+        curve: engine::KnobCurve::Log,
+        latch: true,
+    };
+    let targets = [
+        engine::KnobTarget::Fx {
+            track: 4,
+            slot: 1,
+            param: 0,
+        },
+        engine::KnobTarget::Mix {
+            track: 5,
+            index: engine::MIX_GAIN as u8,
+        },
+        engine::KnobTarget::Mix {
+            track: 4,
+            index: (engine::MIX_SEND + 1) as u8,
+        },
+        engine::KnobTarget::Bus {
+            param: engine::bus::DELAY_LEVEL as u8,
+        },
+        engine::KnobTarget::Synth { track: 7, param: 0 },
+    ];
+    let mut queue = engine::LiveQueue::default();
+    let start = std::time::Instant::now();
+    // (Solo cuenta el motor: mandar recoge la basura de antes en este hilo.)
+    let mut n = 0;
+    for k in 0..400u32 {
+        // Un valor nuevo cada 4 ms en cada ranura (la cola los junta a 60
+        // por segundo).
+        let now = start + std::time::Duration::from_millis(4 * k as u64);
+        for (slot, target) in targets.iter().enumerate() {
+            if slot == 2 && k == 200 {
+                queue.clear(slot);
+            } else if slot != 2 || k < 200 {
+                queue.set(
+                    slot,
+                    live(*target),
+                    ((k as usize + 7 * slot) % 40) as f32 / 40.0,
+                );
+            }
+        }
+        if k % 50 == 10 {
+            // La cola de órdenes, llena: lo del gesto espera.
+            while controller.move_knob(9, 0.5).is_ok() {}
+        }
+        queue.flush(&mut controller, now, false);
+        if k == 100 {
+            controller.set_track_pattern(4, one_fx.take()).unwrap();
+            controller.set_track_pattern(5, None).unwrap();
+        }
+        n += counted(|| engine.process(&mut out, 2));
+    }
+    for slot in 0..targets.len() {
+        queue.clear(slot);
+    }
+    queue.flush(&mut controller, start, true);
+    n += counted(|| {
+        for _ in 0..50 {
+            engine.process(&mut out, 2);
+        }
+    });
+    assert_eq!(n, 0, "reservas con el gesto en varias ranuras");
+    assert!(queue.counts().0 > 0 && queue.counts().1 > 0);
+    let mut batch = engine::Batch::new();
+    batch
+        .set_pattern(4, Some(laned(0)))
+        .set_pattern(5, Some(laned(2)));
+    controller.apply(batch).unwrap();
 
     // Visualizaciones: apagadas, el motor no escribe en sus colas; todas
     // encendidas (las 8 pistas y el master), sin vaciarlas (se llenan y

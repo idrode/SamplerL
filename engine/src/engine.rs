@@ -148,14 +148,25 @@ enum Command {
     SetViz([bool; crate::viz::VIZ_SOURCES]),
     /// Un mando se ha movido a `value` (de 0 a 1; inmediato).
     MoveKnob { index: usize, value: f32 },
-    /// El gesto (ajustar un número con el ratón): su destino y su valor,
-    /// ya; `None` lo quita ya (ver [`crate::knob`]).
+    /// Una ranura del gesto (ajustar un número con el ratón): su destino y
+    /// su valor, ya; `None` la quita ya, con un fundido (ver
+    /// [`crate::knob`]).
     Gesture {
+        slot: usize,
         map: Option<crate::knob::KnobMap>,
         value: f32,
     },
-    /// Retira el gesto al empezar el compás en que entra el lote.
-    ReleaseGesture,
+    /// Retira las ranuras del gesto de la máscara al empezar el compás en
+    /// que entra el lote.
+    ReleaseGesture(u8),
+    /// Tabla de lanes ya, sin esperar al compás: solo cambian valores de
+    /// sus puntos mientras se ajusta un número (ver
+    /// [`Controller::set_lanes_now`]).
+    SetLanesNow(Box<crate::lane::Lanes>),
+    /// El patrón de la pista ya, sin esperar al compás: el mismo patrón con
+    /// otros valores por golpe mientras se ajusta un número (ver
+    /// [`Controller::set_pattern_now`]).
+    SetPatternNow { track: usize, pattern: Pattern },
     /// Rampa de tempo que entra en el siguiente compás.
     SetTempoRamp(TempoRamp),
     /// Compás (pasos y pulso) desde el siguiente compás.
@@ -1527,7 +1538,7 @@ pub struct Batch {
     groups: Option<Groups>,
     macros: Option<Macros>,
     knobs: Option<crate::knob::Knobs>,
-    release_gesture: bool,
+    release_gestures: u8,
     lanes: Option<Box<crate::lane::Lanes>>,
     mod_sets: Option<Box<crate::modulation::ModTable>>,
     viz: Option<[bool; crate::viz::VIZ_SOURCES]>,
@@ -1576,10 +1587,11 @@ impl Batch {
         self
     }
 
-    /// Retira el gesto (ver [`crate::knob`]) en el compás en que entra el
-    /// lote: el que trae el texto con el número ya escrito.
-    pub fn release_gesture(&mut self) -> &mut Self {
-        self.release_gesture = true;
+    /// Retira las ranuras del gesto de la máscara `mask` (ver
+    /// [`crate::knob`]) en el compás en que entra el lote: el que trae el
+    /// texto con el número ya escrito.
+    pub fn release_gestures(&mut self, mask: u8) -> &mut Self {
+        self.release_gestures |= mask;
         self
     }
 
@@ -2545,7 +2557,7 @@ impl Controller {
             + usize::from(batch.groups.is_some())
             + usize::from(batch.macros.is_some())
             + usize::from(batch.knobs.is_some())
-            + usize::from(batch.release_gesture)
+            + usize::from(batch.release_gestures != 0)
             + usize::from(batch.lanes.is_some())
             + usize::from(batch.mod_sets.is_some())
             + usize::from(batch.viz.is_some())
@@ -2579,8 +2591,8 @@ impl Controller {
         if let Some(knobs) = batch.knobs {
             push(Command::SetKnobs(knobs));
         }
-        if batch.release_gesture {
-            push(Command::ReleaseGesture);
+        if batch.release_gestures != 0 {
+            push(Command::ReleaseGesture(batch.release_gestures));
         }
         if let Some(lanes) = batch.lanes {
             push(Command::SetLanes(lanes));
@@ -2633,15 +2645,19 @@ impl Controller {
         self.send(Command::MoveKnob { index, value }, None)
     }
 
-    /// El gesto de ajustar un número con el ratón (ver [`crate::knob`]):
-    /// `map` es su destino, ya (no al compás), y `value` (de 0 a 1) dónde
-    /// está en su rango; el parámetro lo sigue suavizado. `None` lo quita
-    /// ya (cancelado, o la carga falló).
+    /// Una ranura del gesto de ajustar un número con el ratón (ver
+    /// [`crate::knob`]): `map` es su destino, ya (no al compás), y `value`
+    /// (de 0 a 1) dónde está en su rango; el parámetro lo sigue suavizado.
+    /// `None` la quita ya, con un fundido (cancelado, o la carga falló).
     pub fn gesture(
         &mut self,
+        slot: usize,
         map: Option<crate::knob::KnobMap>,
         value: f32,
     ) -> Result<(), SendError> {
+        if slot >= crate::knob::GESTURES {
+            return Err(SendError::InvalidMacro("esa ranura del gesto no existe"));
+        }
         if let Some(map) = map {
             let mut table = [None; crate::knob::MAX_KNOBS];
             table[0] = Some(map);
@@ -2650,7 +2666,31 @@ impl Controller {
         if !(0.0..=1.0).contains(&value) {
             return Err(SendError::InvalidMacro("el valor va de 0 a 1"));
         }
-        self.send(Command::Gesture { map, value }, None)
+        self.send(Command::Gesture { slot, map, value }, None)
+    }
+
+    /// La tabla de lanes ya, sin esperar al compás. Es para ajustar los
+    /// valores de sus puntos mientras suena: quien llama se asegura de que
+    /// solo cambian valores (las mismas lanes, con los mismos puntos, modos
+    /// y longitudes); el parámetro que la sigue la alcanza con su suavizado
+    /// (~5 ms). La carga que trae el texto la vuelve a mandar al compás.
+    pub fn set_lanes_now(&mut self, lanes: Box<crate::lane::Lanes>) -> Result<(), SendError> {
+        self.collect_garbage();
+        self.send(Command::SetLanesNow(lanes), None)
+    }
+
+    /// El patrón de la pista `track` ya, sin esperar al compás: el golpe
+    /// siguiente lo lee. Es para ajustar valores que cada golpe lee al nacer
+    /// (pitch, forma del corte, valores por paso) mientras suena: quien
+    /// llama se asegura de que es el mismo patrón con otros valores (los
+    /// mismos pasos, cortes, longitud y efectos). Los efectos conservan su
+    /// estado y un retrigger a medias sigue.
+    pub fn set_pattern_now(&mut self, track: usize, pattern: Pattern) -> Result<(), SendError> {
+        if track >= MAX_TRACKS {
+            return Err(SendError::NoSuchTrack(track));
+        }
+        self.collect_garbage();
+        self.send(Command::SetPatternNow { track, pattern }, None)
     }
 
     /// Con un arreglo: salta a la entrada `entry` de la línea de tiempo al
@@ -2850,6 +2890,12 @@ impl Controller {
 }
 
 impl Engine {
+    /// El estado de los mandos y el gesto (para los tests).
+    #[cfg(test)]
+    pub(crate) fn knobs_for_test(&self) -> &crate::knob::KnobState {
+        &self.knobs
+    }
+
     /// Cambia la frecuencia del motor (en el hilo de control, antes de
     /// arrancar la salida): los buffers de los buses se vuelven a reservar.
     pub(crate) fn set_sample_rate(&mut self, sample_rate: u32) {
@@ -3121,12 +3167,37 @@ impl Engine {
                 }
             }
             Command::MoveKnob { index, value } => self.knobs.moved(index, value),
-            Command::Gesture { map, value } => self.knobs.set_gesture(map, value),
-            Command::ReleaseGesture => {
+            Command::Gesture { slot, map, value } => self.knobs.set_gesture(slot, map, value),
+            Command::ReleaseGesture(mask) => {
                 if self.batch_open {
-                    self.knobs.release_staged = true;
+                    self.knobs.release_staged |= mask;
                 } else {
-                    self.knobs.release_pending = true;
+                    self.knobs.release_pending |= mask;
+                }
+            }
+            Command::SetLanesNow(lanes) => {
+                // (Una tabla vacía vuelve por la cola de basura.)
+                let lanes = if lanes.is_empty() {
+                    self.discard_lanes(lanes);
+                    None
+                } else {
+                    Some(lanes)
+                };
+                if let Some(old) = std::mem::replace(&mut self.lanes, lanes) {
+                    self.discard_lanes(old);
+                }
+            }
+            Command::SetPatternNow { track, pattern } => {
+                let sample_rate = self.sample_rate;
+                let t = &mut self.tracks[track];
+                let old = t.pattern.replace(pattern);
+                // Los mismos efectos: su estado sigue (solo cambian valores).
+                for (i, state) in t.fx.iter_mut().enumerate() {
+                    let fx = t.pattern.as_ref().and_then(|p| p.fx[i]);
+                    *state = state.update(fx, sample_rate);
+                }
+                if let Some(old) = old {
+                    self.discard_pattern(old);
                 }
             }
             Command::SetMacro { index, value } => {
@@ -3185,9 +3256,7 @@ impl Engine {
                 if let Some(knobs) = self.knobs.staged.take() {
                     self.knobs.pending = Some(knobs);
                 }
-                if std::mem::take(&mut self.knobs.release_staged) {
-                    self.knobs.release_pending = true;
-                }
+                self.knobs.release_pending |= std::mem::take(&mut self.knobs.release_staged);
                 if let Some(on) = self.viz.staged.take() {
                     self.viz.pending = Some(on);
                 }

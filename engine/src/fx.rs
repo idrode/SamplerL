@@ -443,6 +443,82 @@ impl Fx {
         })
     }
 
+    /// El mismo efecto con el valor fijo del parámetro `index` cambiado (lo
+    /// contrario de [`Fx::param_value`]); con un índice que no tiene, igual.
+    /// Los enteros (`bits`, `downsample`) se redondean.
+    pub fn with_param_value(mut self, index: usize, value: f32) -> Fx {
+        match (&mut self, index) {
+            (Fx::Filter { cutoff_hz, .. }, 0) => *cutoff_hz = value,
+            (Fx::Filter { q, .. }, 1) => *q = value,
+            (Fx::Compressor { threshold_db, .. }, 0) => *threshold_db = value,
+            (Fx::Compressor { makeup_db, .. }, 1) => *makeup_db = value,
+            (Fx::Compressor { ratio, .. }, 2) => *ratio = value,
+            (Fx::Compressor { attack_ms, .. }, 3) => *attack_ms = value,
+            (Fx::Compressor { release_ms, .. }, 4) => *release_ms = value,
+            (Fx::Bitcrush { bits, .. }, 0) => *bits = value.round().max(0.0) as u32,
+            (Fx::Bitcrush { downsample, .. }, 1) => *downsample = value.round().max(0.0) as u32,
+            (Fx::Distortion { drive, .. }, 0) => *drive = value,
+            (Fx::Distortion { mix, .. }, 1) => *mix = value,
+            (Fx::Eq { bands }, i) if i < MAX_PARAMS => {
+                let band = &mut bands[i / 3];
+                *[&mut band.freq_hz, &mut band.gain_db, &mut band.q][i % 3] = value;
+            }
+            (Fx::DynEq(p), i) if i < 7 => {
+                *[
+                    &mut p.freq_hz,
+                    &mut p.q,
+                    &mut p.threshold_db,
+                    &mut p.range_db,
+                    &mut p.ratio,
+                    &mut p.attack_ms,
+                    &mut p.release_ms,
+                ][i] = value
+            }
+            (Fx::Gain { level }, 0) => *level = value,
+            (Fx::Duck(p), i) if i < 6 => {
+                *[
+                    &mut p.depth_db,
+                    &mut p.attack_ms,
+                    &mut p.release_ms,
+                    &mut p.threshold_db,
+                    &mut p.ratio,
+                    &mut p.knee_db,
+                ][i] = value
+            }
+            (Fx::Flanger(p), i) if i < 6 => {
+                *[
+                    &mut p.lfo.rate_hz,
+                    &mut p.depth_ms,
+                    &mut p.delay_ms,
+                    &mut p.feedback,
+                    &mut p.mix,
+                    &mut p.lfo.phase_deg,
+                ][i] = value
+            }
+            (Fx::Phaser(p), i) if i < 6 => {
+                *[
+                    &mut p.lfo.rate_hz,
+                    &mut p.depth_oct,
+                    &mut p.center_hz,
+                    &mut p.feedback,
+                    &mut p.mix,
+                    &mut p.lfo.phase_deg,
+                ][i] = value
+            }
+            (Fx::Chorus(p), i) if i < 5 => {
+                *[
+                    &mut p.lfo.rate_hz,
+                    &mut p.depth_ms,
+                    &mut p.delay_ms,
+                    &mut p.mix,
+                    &mut p.lfo.phase_deg,
+                ][i] = value
+            }
+            _ => {}
+        }
+        self
+    }
+
     /// Usa una línea de retardo (flanger y chorus): va en la pista o el
     /// grupo, que la tienen reservada, y no en la voz de un corte.
     pub fn needs_line(&self) -> bool {
