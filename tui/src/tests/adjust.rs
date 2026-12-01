@@ -730,3 +730,76 @@ fn the_live_latency_is_measured() {
         latency
     );
 }
+
+#[test]
+fn if_the_final_text_fails_the_live_value_goes_back_and_the_error_shows() {
+    const TEXT: &str = r#"bpm(120)
+local amen = sample("break.wav"):slice(2)
+local level = 0.8
+assert(level < 1.2, "demasiado alto")
+track("drums", amen):steps("1 . 2 .  1 . 2 .  1 . 2 .  1 . 2 ."):gain(level)
+"#;
+    let (_, mut app, mut engine) = open("adjust_live_fails", Some(TEXT));
+    draw(&mut app, 120, 40);
+    let mut t = Instant::now();
+    level(&mut engine, 9_600);
+    let before = level(&mut engine, 9_600);
+    // Sube a 1.0 (en vivo, más fuerte) y sigue hasta pasar de 1.2: ese
+    // valor falla y no suena; al acabar, la carga falla, se ve el error y
+    // todo vuelve a lo de antes.
+    let at = on(&app, 2, "0.8");
+    slide(&mut app, at, true, 3, &mut t);
+    assert_eq!(app.adjust_info().unwrap().when, "en vivo");
+    level(&mut engine, 2_400);
+    let louder = level(&mut engine, 9_600);
+    assert!(louder > before * 1.1, "{louder} {before}");
+    slide(&mut app, at, true, 40, &mut t);
+    let when = app.adjust_info().unwrap().when;
+    assert!(
+        when.starts_with("al compás siguiente (el script falla"),
+        "{when}"
+    );
+    pause(&mut app, &mut t);
+    assert!(app.view().error.is_some(), "el error se ve en el editor");
+    level(&mut engine, 2_400);
+    let back = level(&mut engine, 9_600);
+    assert!((back / before - 1.0).abs() < 0.15, "{back} {before}");
+}
+
+#[test]
+fn reloading_from_disk_closes_the_gesture_first() {
+    let (path, mut app, _engine) = open("adjust_live_reload", Some(NUMBERS));
+    draw(&mut app, 120, 40);
+    let mut t = Instant::now();
+    let at = on(&app, 3, "3000");
+    slide(&mut app, at, true, 2, &mut t);
+    std::fs::write(&path, NUMBERS.replace("bpm(120)", "bpm(121)")).unwrap();
+    app.check_external();
+    app.reload_external();
+    assert!(!app.adjusting());
+    assert_eq!(line(&app, 0), "bpm(121)");
+    assert!(app.view().error.is_none());
+}
+
+#[test]
+fn a_hit_value_goes_live_and_esc_brings_the_pattern_back() {
+    const TEXT: &str = r#"bpm(120)
+local amen = sample("break.wav"):slice(2)
+track("drums", amen):steps("1 . 2 .  1 . 2 .  1 . 2 .  1 . 2 .")
+  :pitch(0)
+"#;
+    let (_, mut app, mut engine) = open("adjust_live_hit", Some(TEXT));
+    draw(&mut app, 120, 40);
+    let mut t = Instant::now();
+    let at = on(&app, 3, "0)");
+    slide(&mut app, at, true, 3, &mut t);
+    assert_eq!(app.adjust_info().unwrap().when, "en el siguiente golpe");
+    assert_eq!(app.loads_for_test(), 1, "sin cargar a mitad");
+    level(&mut engine, 4_800);
+    app.handle(Input {
+        key: Key::Esc,
+        ..Default::default()
+    });
+    assert!(line(&app, 3).contains(":pitch(0)"));
+    level(&mut engine, 4_800);
+}
