@@ -30,6 +30,21 @@ use script::shadow::{KnobChange, NowParts, Shadow, Verdict, When};
 
 use super::App;
 
+/// Lo que se enseña mientras se comprueba el texto de partida.
+const CHECKING: &str = "comprobando si suena en vivo...";
+
+/// El gesto en curso de este editor o, en la principal con el editor fuera,
+/// el de su ventana (con préstamos por campo, para usar a la vez la cola y
+/// el motor).
+macro_rules! glive {
+    ($app:expr) => {
+        match $app.adjust.gesture.as_mut() {
+            Some(g) => Some(&mut g.live),
+            None => $app.live.remote.as_mut(),
+        }
+    };
+}
+
 /// Lo menos que pasa entre dos evaluaciones en sombra (unas 30 por
 /// segundo).
 pub const SHADOW_EVERY: Duration = Duration::from_millis(33);
@@ -42,6 +57,10 @@ pub(crate) struct LiveState {
     pub queue: LiveQueue,
     owners: [Option<Owner>; GESTURES],
     seq: u64,
+    /// En la principal con el editor fuera: el gesto de la ventana del
+    /// editor, y si su carga es la siguiente.
+    remote: Option<GestureLive>,
+    remote_ending: bool,
     /// Para los tests y la medición.
     pub sent: u64,
     pub evals: u64,
@@ -78,6 +97,9 @@ enum Mode {
     Site(script::live::LiveTarget, usize),
     /// Nada en vivo (el motivo va en `when`).
     Off,
+    /// En la ventana del editor: lo hace la principal, que dice cuándo se
+    /// oye.
+    Remote,
 }
 
 /// La parte en vivo de un gesto.
@@ -104,6 +126,13 @@ pub(crate) struct GestureLive {
 }
 
 impl GestureLive {
+    /// Lo que dice la principal de un gesto de la ventana del editor.
+    pub fn set_remote_when(&mut self, when: String) {
+        if matches!(self.mode, Mode::Remote) {
+            self.when = when;
+        }
+    }
+
     /// Se oye algo en vivo (o se oirá si la comprobación dice que sí).
     pub fn is_live(&self) -> bool {
         match self.mode {
@@ -142,10 +171,23 @@ impl App {
     /// Empieza la parte en vivo del gesto sobre `literal`: la sombra, si se
     /// puede.
     pub(super) fn live_begin(&mut self) -> GestureLive {
+        let text = self.text();
         if self.editor_window() {
-            return GestureLive::off("en la ventana del editor, al acabar");
+            // Lo hace la principal (tiene el motor).
+            self.send_gesture(crate::link::GestureMsg::Start(text));
+            return GestureLive {
+                mode: Mode::Remote,
+                when: CHECKING.into(),
+                ..GestureLive::off("")
+            };
         }
-        if self.loaded_text.as_deref() != Some(self.text().as_str()) {
+        self.live_begin_text(text)
+    }
+
+    /// La parte en vivo de un gesto que empieza con el texto `text` (de este
+    /// editor o del de su ventana).
+    fn live_begin_text(&mut self, text: String) -> GestureLive {
+        if self.loaded_text.as_deref() != Some(text.as_str()) {
             return GestureLive::off("el texto no es el cargado");
         }
         let name = self.file_name();
@@ -154,7 +196,7 @@ impl App {
             .parent()
             .unwrap_or(std::path::Path::new("."))
             .to_path_buf();
-        let Some(setup) = self.host.shadow_setup(self.text(), &name, &base) else {
+        let Some(setup) = self.host.shadow_setup(text, &name, &base) else {
             return GestureLive::off("no hay nada cargado");
         };
         self.live.seq += 1;
@@ -166,7 +208,7 @@ impl App {
         GestureLive {
             id,
             mode: Mode::Checking,
-            when: "comprobando si suena en vivo…".into(),
+            when: CHECKING.into(),
             ..GestureLive::off("")
         }
     }
@@ -174,47 +216,52 @@ impl App {
     /// El texto del gesto ha cambiado (`value`: el número nuevo).
     pub(super) fn live_changed(&mut self, value: f64, now: Instant) {
         let text = self.text();
-        let Some(g) = self.adjust.gesture.as_mut() else {
+        self.live_text_changed(text, Some(value), now);
+    }
+
+    fn live_text_changed(&mut self, text: String, value: Option<f64>, now: Instant) {
+        let Some(g) = glive!(self) else {
             return;
         };
-        match &g.live.mode {
+        match &g.mode {
             Mode::Checking | Mode::Shadow => {
-                g.live.waiting = Some((text, now));
+                g.waiting = Some((text, now));
                 self.live_ask(now);
             }
             Mode::Site(target, slot) => {
                 let (map, slot) = (target.map, *slot);
+                let Some(value) = value else { return };
                 let at = target.position(value);
                 self.live.queue.set(slot, map, at);
                 self.live_flush(now, false);
             }
+            Mode::Remote => self.send_gesture(crate::link::GestureMsg::Value(text)),
             Mode::Off => {}
         }
     }
 
     /// Pide la evaluación del texto que espera, si le toca.
     fn live_ask(&mut self, now: Instant) {
-        let Some(g) = self.adjust.gesture.as_mut() else {
+        let Some(g) = glive!(self) else {
             return;
         };
-        if !matches!(g.live.mode, Mode::Shadow) {
+        if !matches!(g.mode, Mode::Shadow) {
             return;
         }
         let due = g
-            .live
             .asked
             .is_none_or(|a| now.saturating_duration_since(a) >= SHADOW_EVERY);
         if !due {
             return;
         }
-        let Some((text, changed)) = g.live.waiting.take() else {
+        let Some((text, changed)) = g.waiting.take() else {
             return;
         };
-        let id = g.live.next;
-        g.live.next += 1;
-        g.live.asked = Some(now);
-        g.live.asked_at.push((id, changed));
-        let gesture = g.live.id;
+        let id = g.next;
+        g.next += 1;
+        g.asked = Some(now);
+        g.asked_at.push((id, changed));
+        let gesture = g.id;
         if let Some(shadow) = self.live.shadow.as_mut() {
             shadow.eval(gesture, id, text);
         }
@@ -237,10 +284,10 @@ impl App {
 
     /// Lo que dice una evaluación en sombra.
     fn live_outcome(&mut self, outcome: script::shadow::Outcome, now: Instant) {
-        let Some(g) = self.adjust.gesture.as_mut() else {
+        let Some(g) = glive!(self) else {
             return;
         };
-        if outcome.gesture != g.live.id {
+        if outcome.gesture != g.id {
             return;
         }
         self.live.evals += 1;
@@ -249,8 +296,8 @@ impl App {
             // La comprobación del texto de partida.
             match outcome.verdict {
                 Verdict::Live(d) if d.when() == When::Nothing => {
-                    g.live.mode = Mode::Shadow;
-                    g.live.when = "en vivo".into();
+                    g.mode = Mode::Shadow;
+                    g.when = "en vivo".into();
                     self.live_ask(now);
                 }
                 verdict => {
@@ -265,21 +312,21 @@ impl App {
             }
             return;
         }
-        if outcome.id <= g.live.handled {
+        if outcome.id <= g.handled {
             return;
         }
-        g.live.handled = outcome.id;
-        if let Some(i) = g.live.asked_at.iter().position(|(id, _)| *id == outcome.id) {
-            let (_, asked) = g.live.asked_at[i];
-            g.live.asked_at.drain(..=i);
+        g.handled = outcome.id;
+        if let Some(i) = g.asked_at.iter().position(|(id, _)| *id == outcome.id) {
+            let (_, asked) = g.asked_at[i];
+            g.asked_at.drain(..=i);
             self.live.latency.push(now.saturating_duration_since(asked));
         }
         match outcome.verdict {
             Verdict::Live(d) => self.live_apply(&d, outcome.now, now),
             Verdict::Bar(why) => {
-                if let Some(g) = self.adjust.gesture.as_mut() {
-                    g.live.last = None;
-                    g.live.when = format!("al compás siguiente ({why})");
+                if let Some(g) = glive!(self) {
+                    g.last = None;
+                    g.when = format!("al compás siguiente ({why})");
                 }
             }
         }
@@ -289,6 +336,12 @@ impl App {
     /// o nada.
     fn live_fallback(&mut self, why: String, now: Instant) {
         let Some(g) = self.adjust.gesture.as_ref() else {
+            // El de la ventana del editor no tiene el literal: nada en vivo.
+            if let Some(r) = self.live.remote.as_mut() {
+                r.waiting = None;
+                r.when = format!("al compás siguiente ({why})");
+                r.mode = Mode::Off;
+            }
             return;
         };
         let (place, original, value, spec) = (
@@ -356,55 +409,54 @@ impl App {
             }
         }
         let missing = wanted.len() < d.knobs.len();
-        let Some(g) = self.adjust.gesture.as_mut() else {
+        let Some(g) = glive!(self) else {
             return;
         };
         for (slot, change) in &wanted {
-            if !g.live.knobs.iter().any(|(s, _)| s == slot) {
-                g.live.knobs.push((*slot, change.clone()));
+            if !g.knobs.iter().any(|(s, _)| s == slot) {
+                g.knobs.push((*slot, change.clone()));
             }
             self.live.queue.set(*slot, change.map, change.after);
         }
         // Lo que se movió y ya no cambia: a su valor de antes.
-        for (slot, before) in &g.live.knobs {
+        for (slot, before) in &g.knobs {
             if !wanted.iter().any(|(s, _)| s == slot) {
                 self.live.queue.set(*slot, before.map, before.before);
             }
         }
         for m in &d.macros {
-            if !g.live.macros.iter().any(|(i, _)| *i == m.index) {
-                g.live.macros.push((m.index, m.before));
+            if !g.macros.iter().any(|(i, _)| *i == m.index) {
+                g.macros.push((m.index, m.before));
             }
             let _ = self.controller.set_macro(m.index, m.after);
         }
-        for (index, before) in &g.live.macros {
+        for (index, before) in &g.macros {
             if !d.macros.iter().any(|m| m.index == *index) {
                 let _ = self.controller.set_macro(*index, *before);
             }
         }
         if let Some(lanes) = parts.lanes {
-            g.live.lanes = true;
+            g.lanes = true;
             let _ = self.controller.set_lanes_now(lanes);
         }
         let hits = d.hit_tracks();
         for (slot, pattern) in parts.patterns {
             let _ = self.controller.set_pattern_now(slot, pattern);
         }
-        let back_lanes = g.live.lanes && d.lanes.is_empty();
+        let back_lanes = g.lanes && d.lanes.is_empty();
         let back_hits: Vec<String> = g
-            .live
             .hits
             .iter()
             .filter(|t| !hits.contains(t))
             .cloned()
             .collect();
         for t in hits {
-            if !g.live.hits.contains(&t) {
-                g.live.hits.push(t);
+            if !g.hits.contains(&t) {
+                g.hits.push(t);
             }
         }
-        g.live.last = Some(d.when());
-        g.live.when = match d.when() {
+        g.last = Some(d.when());
+        g.when = match d.when() {
             When::Live => "en vivo".into(),
             When::NextHit => "en el siguiente golpe".into(),
             When::Automated => format!(
@@ -415,12 +467,11 @@ impl App {
             When::Nothing => "no cambia lo que suena".into(),
         };
         if missing {
-            g.live
-                .when
+            g.when
                 .push_str(" (sin ranura libre para todo hasta el compás)");
         }
         if back_lanes {
-            g.live.lanes = false;
+            g.lanes = false;
         }
         self.live_restore_parts(back_lanes, &back_hits);
         self.live_flush(now, false);
@@ -449,6 +500,10 @@ impl App {
     /// Todo lo del gesto vuelve a lo que suena, con un fundido (Esc, o la
     /// carga no llegó).
     pub(super) fn live_restore(&mut self, live: &GestureLive) {
+        if matches!(live.mode, Mode::Remote) {
+            self.send_gesture(crate::link::GestureMsg::Cancel);
+            return;
+        }
         for (slot, _) in &live.knobs {
             self.live.queue.clear(*slot);
             self.live.owners[*slot] = None;
@@ -462,6 +517,58 @@ impl App {
         }
         self.live_restore_parts(live.lanes, &live.hits);
         self.live_flush(Instant::now(), true);
+    }
+
+    /// En la principal: un paso del gesto de la ventana del editor.
+    pub(super) fn live_remote(&mut self, step: crate::link::GestureMsg) {
+        use crate::link::GestureMsg;
+        let now = Instant::now();
+        match step {
+            GestureMsg::Start(text) => {
+                if let Some(old) = self.live.remote.take() {
+                    self.live_restore(&old);
+                }
+                self.live.remote_ending = false;
+                let g = self.live_begin_text(text);
+                self.live.remote = Some(g);
+            }
+            GestureMsg::Value(text) => self.live_text_changed(text, None, now),
+            GestureMsg::End => self.live.remote_ending = true,
+            GestureMsg::Cancel => {
+                if let Some(g) = self.live.remote.take() {
+                    self.live_restore(&g);
+                }
+            }
+        }
+    }
+
+    /// En la principal, antes de cargar lo que manda el editor: si es la
+    /// carga del final de un gesto, lo que hay que retirar con ella.
+    pub(super) fn live_remote_before_load(
+        &mut self,
+    ) -> Option<(GestureLive, Option<script::Song>)> {
+        if !std::mem::take(&mut self.live.remote_ending) {
+            return None;
+        }
+        let g = self.live.remote.take()?;
+        let before = self.live_before_load(&g);
+        Some((g, before))
+    }
+
+    /// Después de esa carga (`loaded`: llegó al motor).
+    pub(super) fn live_remote_after_load(
+        &mut self,
+        gesture: Option<(GestureLive, Option<script::Song>)>,
+        loaded: bool,
+    ) {
+        if let Some((g, before)) = gesture {
+            self.live_after_load(&g, before, loaded);
+        }
+    }
+
+    /// Cuándo se oye el gesto de la ventana del editor (para mandárselo).
+    pub(crate) fn live_remote_when(&self) -> Option<String> {
+        self.live.remote.as_ref().map(|g| g.when.clone())
     }
 
     /// Las ranuras del gesto (una máscara).
@@ -479,6 +586,11 @@ impl App {
     /// Antes de la carga del final del gesto: la carga retira sus ranuras
     /// al compás. Devuelve lo que suena ahora (para comparar después).
     pub(super) fn live_before_load(&mut self, live: &GestureLive) -> Option<script::Song> {
+        if matches!(live.mode, Mode::Remote) {
+            // La carga que sigue (por el enlace) lleva el texto final.
+            self.send_gesture(crate::link::GestureMsg::End);
+            return None;
+        }
         let mask = Self::live_mask(live);
         if mask != 0 {
             self.host.release_gestures(mask);
@@ -496,6 +608,9 @@ impl App {
         before: Option<script::Song>,
         loaded: bool,
     ) {
+        if matches!(live.mode, Mode::Remote) {
+            return;
+        }
         if !loaded {
             self.live_restore(live);
             return;
@@ -532,22 +647,22 @@ impl App {
     /// en las vueltas del bucle, en el instante `now`).
     pub fn live_settle_for_test(&mut self, now: Instant) {
         for _ in 0..200 {
-            let pending = self.adjust.gesture.as_ref().is_some_and(|g| {
-                matches!(g.live.mode, Mode::Checking)
-                    || g.live.waiting.is_some()
-                    || g.live.handled + 1 < g.live.next
+            let pending = glive!(self).is_some_and(|g| {
+                matches!(g.mode, Mode::Checking) || g.waiting.is_some() || g.handled + 1 < g.next
             });
             if !pending {
                 break;
             }
-            if let Some(outcome) = self
+            // Sin respuesta en 5 s, no espera más (el test verá lo que haya).
+            let Some(outcome) = self
                 .live
                 .shadow
                 .as_ref()
                 .and_then(|s| s.wait(Duration::from_secs(5)))
-            {
-                self.live_outcome(outcome, now);
-            }
+            else {
+                break;
+            };
+            self.live_outcome(outcome, now);
             self.live_ask(now + SHADOW_EVERY);
         }
         self.live_flush(now, true);

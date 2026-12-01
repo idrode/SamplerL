@@ -803,3 +803,48 @@ track("drums", amen):steps("1 . 2 .  1 . 2 .  1 . 2 .  1 . 2 .")
     assert!(line(&app, 3).contains(":pitch(0)"));
     level(&mut engine, 4_800);
 }
+
+#[test]
+fn in_the_editor_window_the_main_window_makes_it_sound_live() {
+    use super::split::{editor_window, main_window, pump, pump_until, ui_editor};
+    let path = fixture("adjust_split_live", Some(NUMBERS));
+    let (mut main, _engine) = main_window(&path, None);
+    let (mut editor, _idle) = editor_window(&path);
+    pump(&mut main, &mut editor);
+    ui_editor(&mut editor, 200, 40);
+    let at = on(&editor, 3, "3000");
+    let mut t = Instant::now();
+    ctrl_wheel(&mut editor, true, at, &mut t, 0);
+    assert!(editor.adjusting());
+    // La principal comprueba, evalúa y manda al motor; el editor dice lo
+    // que ella dice.
+    for _ in 0..3 {
+        ctrl_wheel(&mut editor, true, at, &mut t, 40);
+    }
+    pump_until(&mut main, &mut editor, |m, e| {
+        m.live_sent_for_test() > 0 && e.adjust_info().is_some_and(|i| i.when == "en vivo")
+    });
+    // Esc: la principal lo devuelve.
+    editor.handle(Input {
+        key: Key::Esc,
+        ..Default::default()
+    });
+    pump(&mut main, &mut editor);
+    assert!(main.live_remote_when().is_none());
+    // Otro gesto que acaba: la carga llega a la principal con el texto.
+    let loads = main.loads_for_test();
+    t += Duration::from_millis(400);
+    for _ in 0..2 {
+        ctrl_wheel(&mut editor, true, at, &mut t, 40);
+    }
+    pump_until(&mut main, &mut editor, |m, _| {
+        m.live_remote_when().is_some()
+    });
+    let written = line(&editor, 3);
+    pause(&mut editor, &mut t);
+    assert!(!editor.adjusting());
+    pump_until(&mut main, &mut editor, |m, _| m.loads_for_test() > loads);
+    assert!(main.live_remote_when().is_none());
+    assert!(main.text_for_test().contains(written.trim()));
+    assert!(main.view().error.is_none());
+}

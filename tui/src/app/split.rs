@@ -47,6 +47,8 @@ pub struct MainLink {
     sent_message: Option<String>,
     sent_state: Option<RemoteState>,
     sent_labels: Option<Vec<String>>,
+    /// Lo último que se mandó de cuándo se oye el gesto del editor.
+    sent_live: Option<String>,
     /// Lo último que se mandó de lo que suena, con la revisión del editor.
     sent_sounding: Option<(u64, Vec<Highlight>)>,
     /// Las visualizaciones, como se mandaron la última vez.
@@ -259,6 +261,7 @@ impl App {
             sent_message: None,
             sent_state: None,
             sent_labels: None,
+            sent_live: None,
             sent_sounding: None,
             sent_viz: None,
             terminal,
@@ -391,6 +394,16 @@ impl App {
                 true
             }
             _ => false,
+        }
+    }
+
+    /// Manda a la principal un paso del gesto de ajustar un número.
+    pub(super) fn send_gesture(&mut self, step: link::GestureMsg) {
+        if let Some(Link::Editor(editor)) = &mut self.link
+            && let Some(conn) = editor.client.conn()
+            && conn.send(&ToMain::Gesture(step)).is_err()
+        {
+            editor.client.disconnect();
         }
     }
 
@@ -644,10 +657,17 @@ impl App {
                 ToMain::Hello { .. } => {}
                 ToMain::Text { rev, text } => self.take_editor_text(rev, text),
                 ToMain::Load { rev, text } => {
+                    // Si acaba un gesto del editor, su parte en vivo se
+                    // retira con esta carga (o vuelve atrás si falla).
+                    let gesture = self.live_remote_before_load();
+                    let loads = self.loads;
                     self.take_editor_text(rev, text);
                     self.load();
+                    let ok = self.error.is_none() && self.loads > loads;
+                    self.live_remote_after_load(gesture, ok);
                     loaded = true;
                 }
+                ToMain::Gesture(step) => self.live_remote(step),
                 // (Salir no llega: lo decide cada ventana.)
                 ToMain::Action(name) => match action_named(&name) {
                     Some(action) => {
@@ -689,6 +709,7 @@ impl App {
         let labels = self.known_labels();
         let sounding = self.highlights();
         let viz = self.viz_frames();
+        let live = self.live_remote_when();
         let state = self.status.map(|s| RemoteState {
             running: s.running,
             bpm: s.bpm,
@@ -720,6 +741,12 @@ impl App {
         if main.sent_message.as_ref() != Some(&message) {
             out.push(ToEditor::Notice(message.clone()));
             main.sent_message = Some(message);
+        }
+        if let Some(when) = live
+            && main.sent_live.as_ref() != Some(&when)
+        {
+            out.push(ToEditor::Live(when.clone()));
+            main.sent_live = Some(when);
         }
         if let Some(state) = state
             && main.sent_state.as_ref() != Some(&state)
@@ -916,6 +943,11 @@ impl App {
             ToEditor::State(state) => editor.remote = Some(state),
             ToEditor::Sounding { base, marks } => editor.sounding = (base, marks),
             ToEditor::Viz(frames) => editor.viz = frames,
+            ToEditor::Live(when) => {
+                if let Some(g) = self.adjust.gesture.as_mut() {
+                    g.live.set_remote_when(when);
+                }
+            }
             ToEditor::Labels(labels) => editor.labels = labels,
             ToEditor::Bye(reason) => {
                 editor.client.disconnect();

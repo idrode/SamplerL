@@ -32,7 +32,7 @@ use ratatui_textarea::{Input, Key};
 /// espectro estéreo en su ventana va en su propio socket con
 /// [`ToSpectrum`] y [`FromSpectrum`] sin cambiar la versión: un binario de
 /// antes no abre ese socket, y los demás mensajes son los mismos.
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 
 /// Lo que se deja pendiente de escribir antes de dar el otro extremo por
 /// perdido (no lee).
@@ -58,6 +58,22 @@ pub enum ToMain {
     /// El editor vuelve a la ventana principal con su estado (y se
     /// cierra).
     Return(Handover),
+    /// El gesto de ajustar un número (desde la versión 9): la principal,
+    /// que tiene el motor, lo hace sonar en vivo.
+    Gesture(GestureMsg),
+}
+
+/// Un paso del gesto de ajustar un número en la ventana del editor.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GestureMsg {
+    /// Empieza, con el texto de partida.
+    Start(String),
+    /// El texto con el número nuevo.
+    Value(String),
+    /// Acaba: la carga que viene detrás lleva el texto final.
+    End,
+    /// Esc: todo vuelve a lo que sonaba.
+    Cancel,
 }
 
 /// Lo que se lleva el editor al cambiar de ventana: el texto, el cursor y
@@ -141,6 +157,9 @@ pub enum ToEditor {
     /// Las visualizaciones, ya dibujadas en texto: cada una con su fila del
     /// texto (junto al código) o ninguna (en su panel) y sus filas.
     Viz(Vec<(Option<usize>, Vec<String>)>),
+    /// Cuándo se oye el gesto de ajustar un número en curso (desde la
+    /// versión 9).
+    Live(String),
 }
 
 /// Estado de la reproducción que ve el editor.
@@ -424,6 +443,10 @@ impl Message for ToMain {
             ToMain::Action(name) => line("accion", &[name]),
             ToMain::Command(command) => line("orden", &[command]),
             ToMain::Return(handover) => fields_line("vuelvo", &handover.fields()),
+            ToMain::Gesture(GestureMsg::Start(text)) => line("gesto", &["empieza", text]),
+            ToMain::Gesture(GestureMsg::Value(text)) => line("gesto", &["valor", text]),
+            ToMain::Gesture(GestureMsg::End) => line("gesto", &["acaba"]),
+            ToMain::Gesture(GestureMsg::Cancel) => line("gesto", &["cancela"]),
         }
     }
 
@@ -445,6 +468,13 @@ impl Message for ToMain {
             "accion" => ToMain::Action(field(&f, 0, v)?.into()),
             "orden" => ToMain::Command(field(&f, 0, v)?.into()),
             "vuelvo" => ToMain::Return(Handover::from_fields(&f, v)?),
+            "gesto" => ToMain::Gesture(match field(&f, 0, v)? {
+                "empieza" => GestureMsg::Start(field(&f, 1, v)?.into()),
+                "valor" => GestureMsg::Value(field(&f, 1, v)?.into()),
+                "acaba" => GestureMsg::End,
+                "cancela" => GestureMsg::Cancel,
+                other => return Err(format!("«{v}»: paso del gesto desconocido «{other}»")),
+            }),
             other => return Err(format!("mensaje desconocido «{other}»")),
         })
     }
@@ -472,6 +502,7 @@ impl Message for ToEditor {
             ToEditor::Text { base, text } => line("texto", &[&base.to_string(), text]),
             ToEditor::Error(error) => line("error", &[error.as_deref().unwrap_or("")]),
             ToEditor::Notice(text) => line("aviso", &[text]),
+            ToEditor::Live(when) => line("envivo", &[when]),
             ToEditor::State(s) => line(
                 "estado",
                 &[
@@ -547,6 +578,7 @@ impl Message for ToEditor {
                 ToEditor::Error((!error.is_empty()).then(|| error.into()))
             }
             "aviso" => ToEditor::Notice(field(&f, 0, v)?.into()),
+            "envivo" => ToEditor::Live(field(&f, 0, v)?.into()),
             "estado" => {
                 let step = field(&f, 3, v)?;
                 ToEditor::State(RemoteState {
@@ -1503,6 +1535,15 @@ mod tests {
             rev: 7,
             text: text.clone(),
         });
+        for gesture in [
+            GestureMsg::Start("a\tb\nc".into()),
+            GestureMsg::Value("x = 1".into()),
+            GestureMsg::End,
+            GestureMsg::Cancel,
+        ] {
+            roundtrip(ToMain::Gesture(gesture));
+        }
+        roundtrip(ToEditor::Live("en vivo · «x»".into()));
         roundtrip(ToMain::Load {
             rev: u64::MAX,
             text: String::new(),
