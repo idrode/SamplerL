@@ -2707,10 +2707,43 @@ cargaría. Una cadena que no es el argumento de `steps`, `melody`, `arp`,
   terminal sea oscura.
 - **`contraste`**: alto contraste, colores vivos sobre negro, todos a 7:1 o
   más.
+- **`catppuccin-latte`** (clara) y **`catppuccin-frappe`** (oscura): los
+  colores oficiales de [Catppuccin](https://github.com/catppuccin/catppuccin)
+  (licencia MIT), sin tocar, con su fondo `base` y también los colores
+  del propio editor: números de línea, la línea actual (`surface0`, la
+  fila entera), el cursor (`rosewater`), la selección (`surface2`), la
+  búsqueda (sobre `yellow`) y las marcas del linter (errores `red`
+  subrayados, avisos `yellow`, pistas `teal`).
 
-Todos los colores de las tres se leen sobre su fondo con un contraste de
-4,5:1 o más (el mínimo de WCAG para texto normal; un test lo comprueba).
+Todos los colores de `oscura`, `clara` y `contraste` se leen sobre su
+fondo con un contraste de 4,5:1 o más (el mínimo de WCAG para texto
+normal; un test lo comprueba). Frappé también, salvo el silencio de la
+notación (3,65:1, apagado a propósito). **Latte no llega con sus colores
+oficiales**: sus acentos son claros y, de los 26, solo `mauve`, `red`,
+`text` y `subtext1` pasan de 4,5:1 sobre su fondo (`blue` se queda en
+4,34; `green` en 2,96; `yellow` en 2,31). Se han dejado los oficiales
+(si no, dejaría de ser Catppuccin y las clases se confundirían) y cada
+contraste está en la tabla de abajo; los comentarios van en `subtext1`
+(5,53:1) en vez de `overlay2` (3,49:1), y los números de línea en
+`overlay2`. Si quieres un Latte más legible, cambia las clases que te
+cuesten en `[colores.sintaxis]`.
 Las variables no llevan color: el texto de siempre, menos ruido.
+
+**Cambiar de paleta sin reiniciar**: Ver › Editor › «Paleta del editor:
+la siguiente» (o en la paleta, F1) pasa a la siguiente en la sesión, en
+el editor de la ventana principal y en la ventana aparte (cada una lee
+su propia configuración); `config.toml` no cambia.
+
+**El fondo propio.** `clara`, `contraste` y las de Catppuccin pintan su
+fondo en todo el editor: el margen de los números, las líneas vacías y
+las de los avisos, sin huecos con el fondo de la terminal. No se puede
+saber de forma fiable de qué color es el fondo de la terminal, y unos
+colores pensados para un fondo claro (Latte) no se leen sobre uno oscuro.
+`[editor] fondo = "terminal"` deja el de la terminal (por ejemplo, si
+usas Frappé en una terminal ya con el fondo de Catppuccin); con Latte o
+con `clara` se avisa al arrancar y al pasar a ella, porque hace falta el
+de la paleta. El resto de la interfaz (mezclador, tracker, onda,
+cabecera) no cambia de colores con la paleta.
 
 **Colores sueltos.** `[colores.sintaxis]` cambia el color de una clase (o
 `fondo` y `texto`, el fondo y el texto del editor) sobre la paleta elegida,
@@ -2721,9 +2754,11 @@ oscura.
 
 ```toml
 [editor]
-paleta = "oscura"            # o "clara", o "contraste"
+paleta = "catppuccin-frappe" # o "oscura", "clara", "contraste", "catppuccin-latte"
+fondo = "paleta"             # o "terminal" (con Latte, no: no se lee)
 sintaxis_colores = "auto"    # o "truecolor", "256", "16"
 sintaxis_cursiva = false     # si tu terminal dibuja mal la cursiva
+sintaxis_negrita = true      # palabras clave en negrita
 
 [colores.sintaxis]
 comentario = "#6c6c6c"
@@ -7489,8 +7524,10 @@ arrange({ {"intro", 4}, {"drop", 8} })
   si tu terminal tiene truecolor, pon `sintaxis_colores = "truecolor"` (o
   `set -g default-terminal "tmux-256color"` y `set -as terminal-features
   ",*:RGB"` en tmux). En una consola de 16 colores, `"16"`.
-- **Fondo claro**: `paleta = "clara"` pinta su propio fondo en el editor;
-  la oscura deja el de la terminal.
+- **Fondo claro**: `paleta = "clara"` o `"catppuccin-latte"` pintan su
+  propio fondo en el editor; la oscura deja el de la terminal. Si con
+  Latte ves el texto gris sobre negro, mira que no tengas
+  `fondo = "terminal"`.
 - **Sin colores**: mira si tienes `NO_COLOR` puesta, si la interfaz va en
   ASCII (`LANG` sin UTF-8) o `[editor] sintaxis = false`.
 

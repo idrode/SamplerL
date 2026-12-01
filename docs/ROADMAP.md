@@ -1134,3 +1134,19 @@ en «Mejoras sueltas» de [docs/ESTADO.md](ESTADO.md).
     5. ✅ **Caché incremental**: solo se lee lo que cambia y lo que se ve.
     6. ✅ **Ventana aparte**: el mismo resaltador con su propia paleta.
     7. ✅ **Documentación**: guía con las clases, las paletas y un ejemplo.
+36. ✅ **Onda en puntos otra vez y paletas Catppuccin** (pedido por el
+    usuario; continuación de la onda y del resaltado de sintaxis). Detalle
+    en «Onda en puntos otra vez y paletas Catppuccin» de
+    [docs/ESTADO.md](ESTADO.md).
+    1. ✅ **Inventario** de la onda y de las paletas.
+    2. ✅ **La onda en puntos Braille** por defecto, con lo construido
+       después en las barras; `[interfaz] onda = "puntos" | "barras"`,
+       las barras con `bajo_consumo` si no se fija; caché por resumen y
+       tamaño.
+    3. ✅ **Paletas `catppuccin-latte` y `catppuccin-frappe`** con los
+       colores oficiales en un solo sitio, los colores del editor, el
+       fondo en todo el editor (`[editor] fondo`) y las capas; contraste
+       medido (Latte no llega a 4,5:1 con sus hex oficiales: excepciones
+       documentadas).
+    4. ✅ **Cambio de paleta en caliente** y la ventana aparte.
+    5. ✅ **Documentación**.

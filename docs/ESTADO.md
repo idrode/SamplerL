@@ -6346,6 +6346,236 @@ barras como alternativa) y dos paletas de sintaxis nuevas para el editor,
   de la paleta solo lo pone el `base` del widget (falta comprobar que
   cubre el margen y las líneas vacías).
 
+### La onda, otra vez en puntos
+
+- **Código recuperado del historial**, no reescrito: `ui::wave_dots`,
+  `draw_wave_dots`, `MARK_DOTS` y la rama de puntos de
+  `ui::draw_waveform` son los de `ccdf35a^` (de 9711b24), y
+  `theme::wave_dots` vuelve con su `WaveStyle`. La rama de barras
+  (`draw_wave_bars`, antes `draw_wave`) no cambia. Lo de después de
+  9711b24 vale en los dos dibujos porque está fuera de ellos: los números,
+  las etiquetas y los finales sueltos `]` van en `slice_numbers`; el color
+  de cada columna (cobertura con huecos y solapes, el corte que suena, la
+  marca) se calcula igual; el título, la fila de ms, el aviso del borde y
+  la geometría del ratón (`WaveLayout::hit`) no dependen del dibujo.
+- **`[interfaz] onda = "puntos" | "barras"`** (`InterfaceConfig::wave`,
+  un `Option`): sin ponerla, puntos, y barras con `bajo_consumo` (lo de
+  antes); puesta, manda también con `bajo_consumo` (`theme::wave_style`).
+  En ASCII, siempre barras de ASCII. Una configuración antigua sin la
+  clave funciona; la que la tenía de cuando se retiró, también (ya no
+  avisa: la clave vuelve a existir). Ver › Dibujo › «Onda: puntos o
+  barras» la fija en la sesión al contrario de lo que se ve (también con
+  el bajo consumo); la configuración vuelve a mandar al leerla.
+- **Caché**: el resumen de cada sample y de cada zoom ya era un
+  `Arc<Waveform>` estable entre cuadros; los puntos de un resumen a un
+  tamaño se calculan una vez (`ui::wave_dots_cached`, cuatro entradas por
+  hilo, la última usada al final; la llave es la dirección del resumen,
+  su largo y tres tramos, por si una dirección se reutiliza, y el ancho y
+  el alto). Lo que cambia por cuadro (el corte que suena, los colores) se
+  pinta encima sin recalcular nada. En reposo no se dibuja (lo de
+  siempre).
+- **Consumo** (`scripts/medir-consumo.py`, 10 s, mediana de 3, el mismo
+  binario release con `onda = "puntos"` y `onda = "barras"`; x86_64, la
+  laptop):
+
+  | Escenario | Tamaño | ui puntos | ui barras | kB/s puntos | kB/s barras |
+  |---|---|---|---|---|---|
+  | parado | 80×24 | 0,3 % | 0,3 % | 0,1 | 0,1 |
+  | sonando | 80×24 | 2,9 % | 3,4 % | 6,7 | 6,7 |
+  | parado | 200×50 | 0,4 % | 0,6 % | 0,3 | 0,3 |
+  | sonando | 200×50 | 4,4 % | 6,4 % | 14,9 | 14,9 |
+
+  Los puntos no cuestan más que las barras: la diferencia está en el
+  ruido de la medida (las dos tandas se midieron una detrás de otra, no
+  alternadas) y los bytes a la terminal son los mismos (un carácter por
+  celda en los dos). Las cifras de «Consumo de la interfaz» no empeoran.
+- **Tests** (`tui/src/tests.rs`): los de antes de las barras con
+  `onda = "barras"` fijada; los de los puntos de 9711b24 de vuelta (panel
+  y alto de 4 puntos); un impulso y un seno caen en los puntos esperados;
+  huecos, solapes y `]` con los mismos colores por columna, título y
+  números en los dos dibujos; bajo consumo con y sin `onda`; ASCII igual
+  en los dos; la vista previa; la caché (un cálculo por resumen y tamaño);
+  y el cambio en caliente desde la acción y al releer la configuración.
+  El panel grande (`main_window.rs`), en barras y en puntos.
+
+### Paletas Catppuccin
+
+- **Los colores**, en un solo sitio: `tui/src/syntax/catppuccin.rs`
+  (`Flavor` con los 26 colores con nombre, `LATTE` y `FRAPPE`), con su
+  origen y licencia (MIT, github.com/catppuccin/catppuccin). **Verificados**
+  contra la especificación oficial (`palette.json` de
+  github.com/catppuccin/palette, versión 1.8.0, el 1 de diciembre de
+  2026): los 26 de cada sabor coinciden con los del enunciado. Un test
+  (`the_catppuccin_colors_are_the_official_ones`)
+  compara las constantes con una copia aparte de la tabla y comprueba que
+  todo color de las dos paletas (clases, fondo, texto y editor) es uno de
+  los 26 de su sabor.
+- **En el sistema de siempre**: dos `Palette` más en `syntax::PALETTES`,
+  hechas por `catppuccin_palette` a partir del `Flavor` (no hay un
+  segundo sistema de paletas). `Palette` gana tres campos que las de
+  antes dejan vacíos: `exceptions` (clases por debajo del contraste
+  mínimo, con el suyo), `light` (para el aviso del fondo) y `editor`
+  (`EditorColors`: números de línea, el de la línea actual, fondo de la
+  línea actual, cursor, selección, búsqueda y las marcas del linter). Se
+  resuelven una vez, con la profundidad de color, a
+  `SyntaxTheme::ui` (`EditorStyles`): el dibujo solo lee estilos.
+- **Asignación** (la del enunciado, con estos ajustes): palabras clave
+  mauve (negrita), `true`/`false`/`nil` y números peach, comentarios
+  overlay2 en Frappé y **subtext1 en Latte** (cursiva; ver «Contraste»),
+  cadenas green, operadores y separadores sky, delimitadores overlay2 (la
+  pareja bajo el cursor, resaltada como siempre), API blue, otras
+  funciones text, la librería de Lua pink, parámetros lavender, otras
+  claves flamingo, definiciones maroon, variables el texto; en la
+  notación, notas yellow, silencios overlay1, acento red, legato teal,
+  cortes pink, llaves de efectos sapphire y modificadores flamingo;
+  inválido red subrayado. Editor: números overlay1 (overlay2 en Latte),
+  el de la línea actual lavender, línea actual surface0, cursor
+  rosewater, selección surface2, búsqueda sobre yellow, linter red,
+  yellow y teal. La tabla completa, con el contraste de cada una, la
+  genera `syntax::guide_table` en la guía.
+- **16 colores**: equivalentes elegidos a mano por sabor (`LATTE_16`,
+  `FRAPPE_16`); palabra clave, comentario, cadena, número, API y nota se
+  distinguen (el test de siempre ya recorre todas las paletas), con
+  negrita en las palabras clave y la API y cursiva en los comentarios.
+  La línea actual, si en 16 colores se confunde con el fondo, va
+  subrayada.
+
+### Contraste
+
+Medido con `theme::contrast` (WCAG 2) sobre `base`, en truecolor y con el
+color degradado a 256 (`cargo test -p tui contraste_catppuccin -- --ignored --nocapture`):
+
+| Clase | Latte | Frappé |
+|---|---|---|
+| palabra clave (mauve) | 4,79 (256: 3,63) | 5,60 |
+| constante, número (peach) | 2,64 | 5,80 |
+| comentario | subtext1 5,53 | overlay2 4,53 |
+| cadena (green) | 2,96 (256: 2,44) | 7,10 |
+| operador, separador (sky) | 2,47 | 7,33 |
+| delimitador (overlay2) | 3,49 | 4,53 |
+| API (blue) | 4,34 | 5,34 |
+| función (text) | 7,06 | 8,06 |
+| parámetro (lavender) | 2,81 | 6,72 (256: 6,10) |
+| nota (yellow) | 2,31 | 7,62 |
+| silencio (overlay1) | 2,83 | 3,65 |
+| acento, inválido (red) | 4,80 (256: 4,58) | 4,65 (256: 4,52) |
+| legato (teal) | 3,31 | 6,41 |
+| números de línea | overlay2 3,49 | overlay1 3,65 |
+
+- **Frappé** cumple 4,5:1 en todas las clases de código; solo el
+  silencio (overlay1, apagado a propósito como los números de línea) se
+  queda en 3,65 (excepción documentada, mínimo 3,5).
+- **Latte no puede cumplirlo con sus hex oficiales.** De los 26 colores,
+  solo mauve (4,79), red (4,80), text (7,06) y subtext1 (5,53) llegan a
+  4,5:1 sobre `base`; blue se queda en 4,34 y los demás acentos entre
+  2,3 y 3,5. El enunciado pide a la vez no tocar los hex y 4,5:1 en las
+  clases de código, y en Latte las dos cosas no caben. **Decisión**: se
+  mantienen los colores oficiales (si no, Latte sería casi monocromo:
+  todas las clases en mauve, red o gris, y dejaría de ser Catppuccin y de
+  distinguir las clases), y cada clase que no llega queda en
+  `LATTE_EXCEPTIONS` con el mínimo que sí cumple (en truecolor y
+  degradada a 256), comprobado por
+  `every_palette_color_reads_on_its_background`; un test aparte
+  (`catppuccin_code_classes_reach_4_5_or_are_documented`) obliga a que
+  toda clase de código que no llegue esté documentada, y a que en Frappé
+  no haya ninguna. Para un Latte más legible, `[colores.sintaxis]`
+  admite colores sueltos por clase (la guía lo dice).
+- **Comentarios**: overlay2 en Frappé (4,53); en Latte overlay2 se queda
+  en 3,49, así que va en el oficial neutro más cercano que llega,
+  subtext1 (5,53), como pide la regla; un test lo comprueba. **Números de
+  línea**: overlay1 en Frappé (3,65); en Latte overlay1 da 2,83, menos
+  de 3:1, así que van en overlay2 (3,49); test.
+- **Selección**: sobre surface2 casi ningún color de clase llega a 3:1
+  (el umbral de siempre), así que el texto seleccionado vuelve al `text`
+  de la paleta (3,69 en Latte, 3,61 en Frappé), como en las demás.
+
+### Fondo y capas
+
+- **Fondo**: con una paleta que trae el suyo (`clara`, `contraste` y las
+  dos de Catppuccin), `draw_editor` pinta `base` en todo el interior del
+  panel del editor antes de nada (margen de los números, líneas vacías,
+  la línea del aviso, la de la ayuda y la del error) y, tras el widget,
+  rellena lo que el widget deja sin fondo. Test: ni una celda con el
+  fondo de la terminal en todo el interior. `[editor] fondo = "paleta" |
+  "terminal"` (`syntax::Fill`): por defecto `paleta`; `terminal` quita
+  el fondo de la paleta (no uno propio de `[colores.sintaxis] fondo`).
+  Con una paleta clara (`light`: Latte y `clara`) y `terminal`, aviso al
+  arrancar (en la línea de mensajes, con los demás de `config.toml`) y
+  al pasar a ella en la sesión: sus colores son para fondo claro y en una
+  terminal oscura no se leen.
+- **Capas** (las de siempre, de más a menos prioritaria): cursor
+  (rosewater, sigue siendo invertido para que las capas de debajo lo
+  reconozcan), selección (surface2), búsqueda (sobre yellow), lo que
+  suena, error (linter en red/yellow/teal, y la línea del error de
+  carga), línea actual (surface0 en la fila entera, donde no hay otra
+  capa con fondo, y el número en lavender), pareja del delimitador y el
+  color de sintaxis. Con las paletas sin colores de editor, los estilos
+  del widget vuelven a los de siempre en cada cuadro (la paleta cambia en
+  caliente).
+- **Lo que suena frente a la selección**: la pista seleccionada, como
+  siempre (su color de fondo, texto negro y negrita). Las demás llevaban
+  el color oscurecido al 45 %; sobre Latte eso es una mancha oscura con
+  texto oscuro encima. Con una paleta con colores de editor, el fondo
+  apagado es el color de la pista mezclado al 50 % con `base`
+  (`SyntaxTheme::live_dim`), y si quedara cerca de la selección (menos de
+  80 de distancia RGB) se prueba con 65, 35 y 80 %. Test: en las dos
+  paletas, para los 8 colores y las dos variantes, distinto del fondo y
+  de la selección.
+- **Coste**: la paleta se resuelve una vez (al leer la configuración o al
+  cambiarla); por cuadro, el dibujo solo pone estilos ya hechos: el
+  relleno del fondo, la línea actual y lo que había. El dibujo en reposo
+  no cambia (no se dibuja). Medido con `scripts/medir-consumo.py`
+  (escenarios `parado` y `editando`, unas 7 teclas por segundo; 8 s,
+  mediana de 3, el mismo binario release con cada paleta):
+
+  | Escenario | Tamaño | `oscura` | `catppuccin-frappe` | `catppuccin-latte` | kB/s (oscura / frappé / latte) |
+  |---|---|---|---|---|---|
+  | parado | 80×24 | 0,5 % | 0,5 % | 0,4 % | 0,1 / 0,1 / 0,1 |
+  | editando | 80×24 | 4,4 % | 4,5 % | 4,5 % | 8,1 / 8,5 / 8,5 |
+  | parado | 200×50 | 0,9 % | 0,7 % | 0,9 % | 0,2 / 0,2 / 0,2 |
+  | editando | 200×50 | 9,0 % | 9,2 % | 9,3 % | 16,7 / 17,0 / 16,8 |
+
+  Por pulsación: de 0,1 a 0,3 puntos más de un núcleo a 7 teclas por
+  segundo (unos 2-4 µs por cuadro dibujado, en el ruido de la medida), y
+  un 2-5 % más de bytes a la terminal al editar (los códigos del fondo de
+  la paleta y de la línea actual). En reposo, lo mismo.
+
+### Qué probar a mano (en el Asahi: kitty, dentro de tmux, y una terminal de 256 colores)
+
+- La onda en puntos con zoom (`+`/`-`, la rueda) y con cortes con huecos
+  y solapes (los apagados y los del color de los avisos, los `]`, el
+  título con «1 hueco · 1 solape»); Ver › Dibujo › «Onda: puntos o
+  barras»; `[interfaz] bajo_consumo = true` sin `onda` (barras) y con
+  `onda = "puntos"` (puntos); la vista previa del explorador.
+- `paleta = "catppuccin-latte"` y `"catppuccin-frappe"` con un script con
+  comentarios, cadenas, números y notación (por ejemplo
+  `scripts/ejemplos/`): que la cursiva y la negrita se vean, y que en
+  Latte el texto se lea (el contraste medido es bajo: dime si molesta).
+- Sonando: el resaltado en vivo del paso que suena sobre cada fondo (la
+  pista seleccionada y las demás), y que no se confunda con la selección.
+- Seleccionar con Shift o el ratón y buscar con Ctrl-F (y `/` en vim).
+- El cambio de paleta en caliente (Ver › Editor) entre las cinco, y
+  `fondo = "terminal"` con Latte (aviso) y con Frappé.
+- La ventana aparte del editor (`--split`) con la misma paleta y con otra.
+- `LANG=C`: la onda en barras de ASCII y el editor sin colores.
+
+### Cambio en caliente y ventana aparte
+
+- **Ver › Editor › «Paleta del editor: la siguiente»** (y la paleta de
+  acciones): pasa a la siguiente en el orden de `[editor] paleta`,
+  vuelve a resolver la sintaxis con la misma profundidad, `fondo` y
+  colores sueltos (`App::syntax_config`, `syntax_depth` y `syntax_off`,
+  que `Config::resolve_syntax` deja guardados) y la pone en el tema del
+  hilo; el texto no se vuelve a leer (la caché es de clases, no de
+  colores). Es de la sesión: `config.toml` no cambia. No hay recarga de
+  la configuración en caliente (no la había); `set_config` sí vuelve a
+  poner la onda y la paleta de lo leído.
+- **Ventana aparte del editor**: lee su propia configuración (como
+  antes) y la acción se hace en ella (`split::editor_side`), sin pasar
+  por la principal; el protocolo no cambia. Test: el mismo texto pinta
+  los mismos colores, fondos y estilos en la principal y en la ventana
+  con Latte y con Frappé. El editor flotante usa el mismo `draw_editor`.
+
 ## Audio de prueba y problemas conocidos
 
 - **Audio de prueba repetible**: `scripts/render-demo.sh [entrada.wav]` renderiza `renders/demo.wav` sin usar la salida de audio. Sin argumento genera antes `renders/synth_break.wav` con `cargo run -p engine --example synth_break` (break sintético determinista: 8 golpes en corcheas a 140 BPM, 44,1 kHz). Variables: `PATTERN`, `SLICES`, `BPM`, `BARS`, `MIN_GAP` (ms), `DETECTOR` (`flux`|`energy`). `renders/` está en `.gitignore`. Para escucharlo: `scp <laptop>:~/sampler/renders/demo.wav .`

@@ -770,6 +770,14 @@ motivo:
   rellena se lee mejor que solo el contorno en las pocas filas que suele
   tener. Cada marca de corte es la columna izquierda de puntos de su
   celda, en su color. Con `ascii`, o `onda = "barras"`, el dibujo de antes.
+  (Se retiró un tiempo y volvió como lo de por defecto, con `onda` y las
+  barras con `bajo_consumo` si `onda` no se fija: ver «Onda en puntos otra
+  vez y paletas Catppuccin» en ESTADO.)
+- **Paletas del editor con fondo propio** (`clara`, `contraste` y las de
+  Catppuccin): pintan su fondo en todo el interior del panel del editor
+  (no en el borde, que es de la interfaz) y, las de Catppuccin, también
+  los números de línea, la línea actual, el cursor, la selección y la
+  búsqueda. El resto de paneles no cambia de colores con la paleta.
 - **El espectro del master** pasa de 32 a 64 bandas (la FFT es la misma;
   se interpolan al ancho) y tiene sitio fijo en el mediano (abajo a la
   derecha, junto a las pestañas) y en el ancho (la columna de la derecha).
