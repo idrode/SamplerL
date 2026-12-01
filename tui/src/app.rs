@@ -26,6 +26,7 @@ mod clash;
 mod cue;
 mod devices;
 mod dock;
+mod live;
 #[cfg(test)]
 pub use devices::devices_command;
 #[cfg(test)]
@@ -283,6 +284,8 @@ pub struct App {
     pub(crate) view: scroll::EditorView,
     /// Ajustar números con el ratón y el teclado (ver `adjust.rs`).
     adjust: adjust::Adjust,
+    /// Lo que suena en vivo mientras se ajusta un número.
+    live: live::LiveState,
     /// El linter: el último resultado y el análisis en marcha.
     pub(crate) lint: lint::LintState,
     /// `[script]`: los límites de memoria y tiempo (también los del
@@ -592,6 +595,7 @@ impl App {
             editor_config: Default::default(),
             view: Default::default(),
             adjust: Default::default(),
+            live: Default::default(),
             lint: Default::default(),
             script_config: Default::default(),
             mouse_enabled: true,
@@ -2417,6 +2421,7 @@ impl App {
     /// Recarga el archivo cambiado fuera. Si había texto sin guardar, se
     /// escribe antes en `<nombre>.sin-guardar.lua` para no perderlo.
     pub fn reload_external(&mut self) {
+        self.adjust_end();
         let Some(disk) = self.external.take() else {
             self.message = "el archivo no ha cambiado fuera del editor".into();
             return;
@@ -2445,6 +2450,12 @@ impl App {
     /// Carga el contenido del editor (sin guardar). Entra en el siguiente
     /// compás; si falla, sigue sonando lo anterior y el error va al editor.
     pub fn load(&mut self) {
+        // Un gesto de ajustar un número a medias acaba antes (con su último
+        // valor): al acabar carga él.
+        if self.adjusting() {
+            self.adjust_end();
+            return;
+        }
         // En el editor separado, carga la ventana principal.
         if self.link_load() {
             return;

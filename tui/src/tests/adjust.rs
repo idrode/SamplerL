@@ -450,6 +450,7 @@ fn the_number_is_highlighted_and_the_line_says_value_range_and_when() {
     assert_eq!(app.adjust_mark(), None);
     // Durante el gesto, la línea de abajo.
     app.mouse_at(MouseAction::ZoomIn, at.0, at.1, CTRL, t);
+    app.live_settle_for_test(t);
     let buffer = draw(&mut app, 200, 60);
     let screen = text(&buffer);
     assert!(
@@ -457,7 +458,7 @@ fn the_number_is_highlighted_and_the_line_says_value_range_and_when() {
         "{screen}"
     );
     assert!(screen.contains("20–20000 Hz · log"), "{screen}");
-    assert!(screen.contains("suena ya · Esc cancela"), "{screen}");
+    assert!(screen.contains("en vivo · Esc cancela"), "{screen}");
     assert!(screen.contains('━') && screen.contains('─'), "el fader");
     let (x, y) = find(&buffer, "3366").unwrap();
     let style = buffer[(x, y)].style();
@@ -474,7 +475,7 @@ fn the_number_is_highlighted_and_the_line_says_value_range_and_when() {
     // Estrecho: primero sobra el fader y después el rango.
     let narrow = text(&draw(&mut app, 80, 40));
     assert!(
-        narrow.contains("cutoff = 3366 Hz  20–20000 Hz · log  suena ya"),
+        narrow.contains("cutoff = 3366 Hz  20–20000 Hz · log  en vivo"),
         "sin el fader: {narrow}"
     );
 }
@@ -540,40 +541,150 @@ fn in_the_editor_window_the_gesture_edits_its_text_and_the_main_window_loads_it(
     assert_eq!(line(&editor, 0), "bpm(120)");
 }
 
+/// El nivel (RMS) de lo que sale en los próximos `frames`.
+fn level(engine: &mut Engine, frames: usize) -> f32 {
+    let out = engine::offline::render(engine, frames, 2);
+    (out.iter().map(|s| s * s).sum::<f32>() / out.len() as f32).sqrt()
+}
+
+/// Un compás a 120 bpm, en frames (el motor de los tests va a 48 kHz).
+const BAR: usize = 96_000;
+
+/// `n` pasos de Ctrl y la rueda sobre `at`, y lo que diga la sombra.
+fn slide(app: &mut App, at: (u16, u16), up: bool, n: usize, t: &mut Instant) {
+    for _ in 0..n {
+        ctrl_wheel(app, up, at, t, 20);
+        app.adjust_tick_for_test(*t);
+    }
+    app.live_settle_for_test(*t);
+}
+
 #[test]
-fn a_certain_parameter_sounds_while_it_moves_and_the_rest_at_the_next_bar() {
+fn a_value_is_heard_before_the_bar_and_the_text_takes_over_without_a_jump() {
     let (mut app, mut engine) = open_numbers("adjust_live");
     let mut t = Instant::now();
-    // El corte del filtro: se sabe seguro, suena ya.
-    let at = on(&app, 3, "3000");
-    ctrl_wheel(&mut app, true, at, &mut t, 0);
-    assert_eq!(app.adjust_info().unwrap().when, "suena ya");
-    assert_eq!(app.live_sent_for_test(), 1, "el primero sale en seguida");
-    // Una ráfaga de 30 pasos en 150 ms: como mucho uno cada 33 ms.
-    for _ in 0..30 {
-        ctrl_wheel(&mut app, true, at, &mut t, 5);
-        app.adjust_tick_for_test(t);
-    }
-    let sent = app.live_sent_for_test();
-    assert!((4..=7).contains(&sent), "{sent}");
-    // Al acabar, el último valor y la carga (que lo retira al compás).
+    level(&mut engine, 9_600);
+    let loud = level(&mut engine, 9_600);
+    // El volumen de la pista (`:gain(0.8)`), hacia abajo: 12 pasos de los
+    // 60 del rango (0 a 4) lo dejan en 0.
+    let at = on(&app, 4, "0.8");
+    slide(&mut app, at, false, 12, &mut t);
+    assert_eq!(app.adjust_info().unwrap().when, "en vivo");
+    assert!(app.live_sent_for_test() > 0);
+    assert_eq!(app.loads_for_test(), 1, "no se carga nada a mitad");
+    // Antes del compás (unos 0,2 s más tarde), ya suena más bajo.
+    level(&mut engine, 2_400);
+    let quiet = level(&mut engine, 9_600);
+    assert!(quiet < loud * 0.1, "{quiet} {loud}");
+    // Al acabar, la carga (con el texto nuevo) entra al compás y retira el
+    // valor en vivo: el nivel se queda igual.
     pause(&mut app, &mut t);
+    assert!(line(&app, 4).contains(":gain(0"), "{}", line(&app, 4));
     assert!(
         app.view().message.contains("suena ya"),
         "{}",
         app.view().message
     );
-    engine::offline::render(&mut engine, 4096, 2);
-    // `bpm` no es de un parámetro que se mueva en vivo: lo dice.
-    let at = on(&app, 0, "120");
-    ctrl_wheel(&mut app, true, at, &mut t, 0);
-    let when = app.adjust_info().unwrap().when;
-    assert!(
-        when.starts_with("se oirá en el compás siguiente ("),
-        "{when}"
-    );
-    pause(&mut app, &mut t);
-    // Con el texto sin cargar, tampoco (las posiciones no serían las
+    let after = level(&mut engine, 2 * BAR);
+    assert!(after < loud * 0.1, "{after} {loud}");
+}
+
+#[test]
+fn esc_returns_the_live_value_and_a_failed_load_too() {
+    let (mut app, mut engine) = open_numbers("adjust_live_esc");
+    let mut t = Instant::now();
+    level(&mut engine, 9_600);
+    let loud = level(&mut engine, 9_600);
+    let at = on(&app, 4, "0.8");
+    slide(&mut app, at, false, 12, &mut t);
+    level(&mut engine, 2_400);
+    assert!(level(&mut engine, 9_600) < loud * 0.1);
+    app.handle(Input {
+        key: Key::Esc,
+        ..Default::default()
+    });
+    assert!(!app.adjusting());
+    assert!(line(&app, 4).contains(":gain(0.8)"));
+    // Vuelve en el fundido (20 ms), sin esperar al compás.
+    level(&mut engine, 2_400);
+    let back = level(&mut engine, 9_600);
+    assert!(back > loud * 0.5, "{back} {loud}");
+}
+
+#[test]
+fn saving_during_the_gesture_closes_it_with_its_last_value() {
+    let (path, mut app, _engine) = open("adjust_live_save", Some(NUMBERS));
+    draw(&mut app, 120, 40);
+    let mut t = Instant::now();
+    let at = on(&app, 3, "3000");
+    slide(&mut app, at, true, 3, &mut t);
+    let written = line(&app, 3);
+    let loads = app.loads_for_test();
+    app.save();
+    assert!(!app.adjusting());
+    assert_eq!(line(&app, 3), written);
+    assert!(app.loads_for_test() > loads);
+    assert!(app.view().error.is_none());
+    let disk = std::fs::read_to_string(&path).unwrap();
+    assert!(disk.contains(written.trim()), "{disk}");
+    // Un solo paso de deshacer.
+    app.handle(ctrl('z'));
+    assert!(line(&app, 3).contains("cutoff = 3000"));
+}
+
+#[test]
+fn when_it_is_heard_depends_on_what_changes() {
+    const TEXT: &str = r#"bpm(120)
+local amen = sample("break.wav"):slice(2)
+local level = 0.8
+track("drums", amen):steps("1 . 2 .  1 . 2 .  1 . 2 .  1 . 2 .")
+  :fx("filter", { type = "lowpass", cutoff = 3000, q = 0.7 })
+  :gain(level):pitch(2)
+track("hats", amen:slice_at(2)):steps("x . x .  x . x .  x . x .  x . x ."):gain(level)
+  :fx("filter", { type = "lowpass", cutoff = 3000 })
+  :auto("filter.cutoff", { {0, 300}, {1, 5000} }, { len = "1 compás" })
+"#;
+    let (_, mut app, _engine) = open("adjust_live_when", Some(TEXT));
+    draw(&mut app, 240, 50);
+    assert!(app.view().error.is_none(), "{:?}", app.view().error);
+    let mut t = Instant::now();
+    for (row, needle, when) in [
+        // Una variable que va a dos pistas: las dos, en vivo.
+        (2, "0.8", "en vivo"),
+        (5, "2)", "en el siguiente golpe"),
+        (
+            0,
+            "120",
+            "al compás siguiente (cambia el tempo (entra al compás))",
+        ),
+        (7, "3000", "automatizado"),
+        (8, "5000", "en vivo"),
+        (
+            1,
+            "2)",
+            "al compás siguiente (cambian los cortes de «drums»)",
+        ),
+    ] {
+        let at = on(&app, row, needle);
+        slide(&mut app, at, true, 2, &mut t);
+        let got = app
+            .adjust_info()
+            .unwrap_or_else(|| panic!("{needle}: {}", app.view().message))
+            .when;
+        assert!(got.starts_with(when), "{needle}: {got}");
+        app.handle(Input {
+            key: Key::Esc,
+            ..Default::default()
+        });
+        t += Duration::from_millis(400);
+    }
+}
+
+#[test]
+fn text_not_loaded_or_unseeded_randomness_falls_back() {
+    let (mut app, _engine) = open_numbers("adjust_live_fallback");
+    let mut t = Instant::now();
+    // Con el texto sin cargar, nada en vivo (las posiciones no serían las
     // suyas).
     app.handle(Input {
         key: Key::End,
@@ -581,15 +692,41 @@ fn a_certain_parameter_sounds_while_it_moves_and_the_rest_at_the_next_bar() {
     });
     type_text(&mut app, " ");
     let at = on(&app, 4, "0.8");
-    ctrl_wheel(&mut app, true, at, &mut t, 0);
+    slide(&mut app, at, true, 1, &mut t);
     assert_eq!(
         app.adjust_info().unwrap().when,
-        "se oirá en el compás siguiente (el texto no es el cargado)"
+        "al compás siguiente (el texto no es el cargado)"
     );
-    // Esc lo cancela (y quita lo que sonaba en vivo).
     app.handle(Input {
         key: Key::Esc,
         ..Default::default()
     });
-    assert!(!app.adjusting());
+    // Con azar sin semilla, la sombra no sirve; el literal escrito tal cual
+    // en `:gain` sí se sabe seguro: en vivo por ese camino.
+    const RANDOM: &str = r#"bpm(120)
+local amen = sample("break.wav"):slice(2)
+track("drums", amen):steps("1 . 2 .  1 . 2 .  1 . 2 .  1 . 2 ."):chance(0.5, "mute")
+  :gain(0.8)
+"#;
+    let (_, mut app, _engine) = open("adjust_live_random", Some(RANDOM));
+    draw(&mut app, 120, 40);
+    let at = on(&app, 3, "0.8");
+    slide(&mut app, at, true, 1, &mut t);
+    assert_eq!(app.adjust_info().unwrap().when, "en vivo");
+    assert!(app.live_sent_for_test() > 0);
+}
+
+#[test]
+fn the_live_latency_is_measured() {
+    let (mut app, _engine) = open_numbers("adjust_live_latency");
+    let mut t = Instant::now();
+    let at = on(&app, 3, "3000");
+    slide(&mut app, at, true, 10, &mut t);
+    let (evals, took, latency) = app.live_stats_for_test();
+    assert!(evals >= 2, "{evals}");
+    eprintln!(
+        "sombra: {evals} evaluaciones, {:?} de media; del paso al valor: {:?}",
+        took / evals as u32,
+        latency
+    );
 }

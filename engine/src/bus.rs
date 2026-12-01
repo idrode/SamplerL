@@ -133,7 +133,7 @@ pub fn param_range(param: usize) -> (f32, f32) {
 
 impl Buses {
     /// El valor fijo del parámetro `param` (índice de [`BusCurves`]).
-    fn value(&self, param: usize) -> f32 {
+    pub fn value(&self, param: usize) -> f32 {
         match param {
             DELAY_FEEDBACK => self.delay.feedback,
             DELAY_LEVEL => self.delay.level,
@@ -143,7 +143,8 @@ impl Buses {
         }
     }
 
-    fn set(&mut self, param: usize, value: f32) {
+    /// Cambia el valor fijo del parámetro `param`.
+    pub fn set(&mut self, param: usize, value: f32) {
         match param {
             DELAY_FEEDBACK => self.delay.feedback = value,
             DELAY_LEVEL => self.delay.level = value,

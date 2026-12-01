@@ -1238,13 +1238,13 @@ pub enum NumberAt {
     /// Un número dentro de una cadena (`"1 . 3 ."`): no se ajusta.
     InString,
     /// Un número escrito de una forma que no se ajusta (hexadecimal,
-    /// notación científica), o fuera de un argumento o una tabla.
+    /// notación científica).
     Unsupported(&'static str),
     Number(NumberLiteral),
 }
 
-/// Un número escrito tal cual en un argumento de una llamada o en un campo
-/// de una tabla.
+/// Un número escrito en el código (en una llamada, una tabla o una
+/// expresión cualquiera).
 #[derive(Debug, Clone)]
 pub struct NumberLiteral {
     pub row: usize,
@@ -1310,13 +1310,15 @@ pub fn number_at(source: &str, row: usize, col: usize) -> NumberAt {
     if !text.chars().all(|c| c.is_ascii_digit() || c == '.') || text.parse::<f64>().is_err() {
         return NumberAt::Unsupported("solo números decimales (sin hexadecimal ni exponente)");
     }
-    let negative = i > 0 && tokens[i - 1].row == token.row && unary_minus(&tokens, &tokens[i - 1]);
+    let negative = i > 0
+        && tokens[i - 1].sym("-")
+        && tokens[i - 1].row == token.row
+        && unary_minus(&tokens, &tokens[i - 1]);
     let first = if negative { i - 1 } else { i };
-    let Some(mut place) = place_of(&tokens, first) else {
-        return NumberAt::Unsupported(
-            "solo números en los argumentos de una llamada o en una tabla",
-        );
-    };
+    // Fuera de una llamada o una tabla (`local nivel = 0.8`, `if x > 3`):
+    // sin llamada ni parámetro (qué mueve lo dice la evaluación en sombra,
+    // ver `crate::shadow`).
+    let mut place = place_of(&tokens, first).unwrap_or_default();
     // El valor entero: entre separadores (`(`, `,`, `=`, `{` y `)`, `,`,
     // `}`, `;`).
     let before = first.checked_sub(1).map(|b| &tokens[b]);
@@ -1723,13 +1725,22 @@ mod tests {
         let src = "track(\"d\"):steps(\"1 . 3 .\") -- gain(2)\nlocal x = 3\nprint(0x10, 1e3)\n";
         assert!(matches!(number_at(src, 0, 19), NumberAt::InString));
         assert!(matches!(number_at(src, 0, 37), NumberAt::Nothing));
-        assert!(matches!(number_at(src, 1, 10), NumberAt::Unsupported(_)));
+        // Fuera de una llamada: se ajusta, sin llamada ni parámetro.
+        let free = number(src, 1, 10);
+        assert!(free.place.call.is_none() && free.param.is_none());
         assert!(matches!(number_at(src, 2, 7), NumberAt::Unsupported(_)));
         assert!(matches!(number_at(src, 2, 13), NumberAt::Unsupported(_)));
         assert!(matches!(number_at(src, 1, 0), NumberAt::Nothing));
         // Dentro de una expresión: se ajusta, pero sin parámetro.
         let n = number("track(\"d\"):gain(0.5 * 2)\n", 0, 16);
         assert!(!n.place.bare && n.param.is_none());
+        // Tras `{` en una tabla dentro de otra, no es negativo.
+        let n = number("auto(\"pan\", { {0.25, -0.7}, {1, 2} })\n", 0, 17);
+        assert_eq!(n.text, "0.25");
+        assert_eq!(
+            number("auto(\"pan\", { {0.25, -0.7}, {1, 2} })\n", 0, 23).text,
+            "-0.7"
+        );
         // Una resta no es un negativo.
         let n = number("print(x -3)\n", 0, 9);
         assert_eq!(n.text, "3");
@@ -1740,11 +1751,8 @@ mod tests {
             (None, Some("cutoff"))
         );
         assert!(n.param.is_none());
-        // Unos paréntesis que no son de una llamada: no.
-        assert!(matches!(
-            number_at("if (x > 3) then end\n", 0, 8),
-            NumberAt::Unsupported(_)
-        ));
+        // Unos paréntesis que no son de una llamada: sin llamada.
+        assert!(number("if (x > 3) then end\n", 0, 8).place.call.is_none());
     }
 
     #[test]

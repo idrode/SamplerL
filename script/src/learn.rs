@@ -241,7 +241,7 @@ pub fn learnable(song: &Song) -> Vec<Learnable> {
 }
 
 /// Los parámetros de los buses que se mueven, con su índice en el motor.
-const BUS_PARAMS: &[(&str, usize)] = &[
+pub(crate) const BUS_PARAMS: &[(&str, usize)] = &[
     ("delay.feedback", engine::bus::DELAY_FEEDBACK),
     ("delay.level", engine::bus::DELAY_LEVEL),
     ("reverb.size", engine::bus::REVERB_SIZE),
@@ -266,7 +266,7 @@ pub(crate) fn fx_name(chain: &[Fx], slot: usize) -> String {
 
 /// El registro dice que este parámetro del efecto se mueve de forma
 /// continua.
-fn smooth_fx(fx: &Fx, param: &str) -> bool {
+pub(crate) fn smooth_fx(fx: &Fx, param: &str) -> bool {
     api::effect(api::effect_name(fx))
         .and_then(|e| e.params.iter().find(|p| p.name == param))
         .is_some_and(|p| matches!(p.automate, api::Auto::Smooth))
@@ -277,7 +277,7 @@ fn smooth_fx(fx: &Fx, param: &str) -> bool {
 /// bombo y el FM (desde [`engine::synth::SWEEP`]) solo en el suyo, y en un
 /// bombo o un FM solo los suyos (si no, `synth.decay` de un acid movería el
 /// del bombo).
-fn synth_has(patch: &engine::synth::Patch, index: usize) -> bool {
+pub(crate) fn synth_has(patch: &engine::synth::Patch, index: usize) -> bool {
     use engine::synth::preset::Target;
     let own = |params: &[engine::synth::preset::PresetParam]| {
         params.iter().any(|p| p.target == Target::Param(index))
@@ -291,7 +291,7 @@ fn synth_has(patch: &engine::synth::Patch, index: usize) -> bool {
     }
 }
 
-fn smooth_synth(param: &str) -> bool {
+pub(crate) fn smooth_synth(param: &str) -> bool {
     api::SYNTHS.iter().any(|s| {
         s.params
             .iter()

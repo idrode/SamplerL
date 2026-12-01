@@ -45,6 +45,7 @@ pub mod lint;
 pub mod live;
 pub mod panics;
 pub mod sandbox;
+pub mod shadow;
 pub mod syntax;
 
 /// `n` compases como texto: «1 compás», «4 compases».
@@ -1082,6 +1083,29 @@ impl ScriptHost {
         self.release_gestures |= mask;
     }
 
+    /// Lo que necesita la evaluación en sombra de un gesto que empieza con
+    /// el texto `text` (ver [`shadow`]); `None` sin nada cargado.
+    pub fn shadow_setup(&self, text: String, name: &str, base_dir: &Path) -> Option<shadow::Setup> {
+        let loaded = self.song.clone()?;
+        let mut host = self.eval_worker();
+        // Su propio contador de vigilancia: no comparte el de las cargas.
+        host.busy = Arc::default();
+        Some(shadow::Setup {
+            host,
+            loaded,
+            slots: self.slots.clone(),
+            macros: self.macro_values.clone(),
+            name: name.to_string(),
+            base_dir: base_dir.to_path_buf(),
+            text,
+        })
+    }
+
+    /// La pista del motor de cada nombre.
+    pub fn slots(&self) -> &[Option<String>; MAX_TRACKS] {
+        &self.slots
+    }
+
     /// Pista del motor asignada a cada nombre.
     pub fn track_slot(&self, name: &str) -> Option<usize> {
         self.slots.iter().position(|s| s.as_deref() == Some(name))
@@ -1160,16 +1184,7 @@ impl ScriptHost {
         let slots = self.assign_slots(&names);
         // Las macros siguen donde estaban en vivo (si el script no cambia su
         // valor inicial).
-        let mut values = self.macro_values.clone();
-        for def in &mut song.macros {
-            let script = def.value;
-            if let Some(&(before, live)) = values.get(&def.name)
-                && before == script
-            {
-                def.value = live;
-            }
-            values.insert(def.name.clone(), (script, def.value));
-        }
+        let values = apply_live_macros(&mut song, &self.macro_values);
         if let Some(other) = &mut other {
             other.macros = song.macros.clone();
         }
@@ -3035,6 +3050,39 @@ pub fn viz_flags(song: &Song, slots: &[Option<String>; MAX_TRACKS]) -> [bool; en
 /// `before`, lo que sonaba (para quitar sus grupos si `song` ya no tiene):
 /// los grupos y las macros solo van si hacen falta, para no gastar sitio en
 /// la cola de comandos.
+/// La tabla de lanes del motor de la canción.
+pub(crate) fn lane_table(song: &Song) -> Result<engine::Lanes, ScriptError> {
+    let mut table = engine::Lanes::new();
+    for (index, def) in song.lanes.iter().enumerate() {
+        if let Some(def) = def {
+            table
+                .set(index, Some(def.lane))
+                .map_err(|e| ScriptError::new(e.to_string()))?;
+        }
+    }
+    Ok(table)
+}
+
+/// Las macros de `song` con su valor en vivo (`values`: por nombre, el
+/// valor que le daba el script en la carga anterior y el que tiene en
+/// vivo), salvo las que el script cambia; devuelve la tabla nueva.
+pub(crate) fn apply_live_macros(
+    song: &mut Song,
+    values: &HashMap<String, (f32, f32)>,
+) -> HashMap<String, (f32, f32)> {
+    let mut values = values.clone();
+    for def in &mut song.macros {
+        let script = def.value;
+        if let Some(&(before, live)) = values.get(&def.name)
+            && before == script
+        {
+            def.value = live;
+        }
+        values.insert(def.name.clone(), (script, def.value));
+    }
+    values
+}
+
 fn song_batch(
     song: &Song,
     slots: &[Option<String>; MAX_TRACKS],
@@ -3070,15 +3118,7 @@ fn song_batch(
     }
     // Las lanes, enteras (también para quitar las que había).
     if !song.lanes.is_empty() || before.is_some_and(|b| !b.lanes.is_empty()) {
-        let mut table = engine::Lanes::new();
-        for (index, def) in song.lanes.iter().enumerate() {
-            if let Some(def) = def {
-                table
-                    .set(index, Some(def.lane))
-                    .map_err(|e| ScriptError::new(e.to_string()))?;
-            }
-        }
-        batch.set_lanes(table);
+        batch.set_lanes(lane_table(song)?);
     }
     // Los mod sets, enteros (también para quitar los que había).
     if !song.mod_sets.is_empty() || before.is_some_and(|b| !b.mod_sets.is_empty()) {
