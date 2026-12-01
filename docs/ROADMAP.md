@@ -16,6 +16,11 @@ y las decisiones de diseño de cada fase, está en
   de teclado (quedan muy pocos libres).
 - **Nada que reserve memoria en el hilo de audio** (y las demás reglas de
   arquitectura de `CLAUDE.md`).
+- **Los cambios entran al compás**, con una excepción deliberada: al
+  ajustar un número con el ratón, el valor de un parámetro que ya existe
+  suena ya (o en el golpe siguiente, si el golpe lo lee al nacer); lo
+  estructural, al compás. Ver «Ajuste en vivo» en
+  [docs/ESTADO.md](ESTADO.md).
 - **Todo lo nuevo con test**: render offline para el audio, backend de test
   de ratatui para la interfaz. Nunca la salida de audio real desde Claude
   Code.
@@ -1057,6 +1062,19 @@ en «Mejoras sueltas» de [docs/ESTADO.md](ESTADO.md).
     3. **Fader en línea** (`slider()`), opcional: sin hacer, descrito en
        «Fader en línea» de [docs/ESTADO.md](ESTADO.md) (primero, afinar el
        gesto con el touchpad en el Asahi).
+    4. ✅ **Ajuste en vivo** (continuación pedida por el usuario): que el
+       sonido cambie mientras se ajusta, no al compás. Inventario en
+       [docs/AJUSTE-VIVO-ESTADO.md](AJUSTE-VIVO-ESTADO.md), detalle en
+       «Ajuste en vivo» de [docs/ESTADO.md](ESTADO.md).
+       1. ✅ Inventario y decisión (evaluación en sombra, con los sitios
+          seguros de respaldo).
+       2. ✅ Canal en vivo: 8 ranuras de gesto, cola que junta los valores,
+          fundido al retirarse, lanes y patrones «ya»; `no_alloc.rs`.
+       3. ✅ Evaluación en sombra y diferencia (`script::shadow`).
+       4. ✅ Coherencia al acabar, cancelar, guardar y recargar.
+       5. ✅ Interfaz: indicador y ventana aparte del editor (protocolo 9).
+       6. ✅ Documentación, consumo (`ajuste-pesado`) y latencia.
+       Sin hacer: los grupos y los mod sets en vivo (entran al compás).
 32. ✅ **Solapes de frecuencia y sidechain** (pedida por el usuario;
     continuación del análisis de choques y del EQ dinámico): ver en vivo
     dónde se pisan dos pistas y atenuarlo con sidechain entre pistas.

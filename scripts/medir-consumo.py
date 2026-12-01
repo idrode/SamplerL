@@ -39,6 +39,12 @@ Escenarios:
   ajuste   sonando, ajustando un número sin parar: Alt-A 30 veces por
            segundo sobre el `:gain(0.7)` de la línea 10 (un gesto que no
            acaba: sube hasta 4 y sigue escribiéndose)
+  ajuste-pesado  como ajuste, sobre el `:gain(0.8)` de la línea 19 de la
+           receta más pesada de las deterministas
+           (scripts/ejemplos/28-mod-por-golpe.lua): mide la evaluación en
+           sombra (cada paso evalúa el script en otro hilo); la columna
+           `proceso` es la CPU del proceso entero (también la de los hilos
+           cortos de cada evaluación, que no salen por hilo)
   editando sonando, escribiendo en el editor: una letra y su borrado, unas
            7 teclas por segundo (el diagnóstico en vivo y el linter)
   ventana-espectro  sonando, con la ventana del espectro estéreo abierta
@@ -99,6 +105,14 @@ def thread_cpu(pid, tid):
     except OSError:
         return None
     return int(stat[stat.rindex(")") + 2 :].split()[36])
+
+
+def process_ticks(pid):
+    """utime + stime del proceso entero (con los hilos que ya acabaron)."""
+    with open(f"/proc/{pid}/stat") as f:
+        stat = f.read()
+    fields = stat[stat.rindex(")") + 2 :].split()
+    return int(fields[11]) + int(fields[12])
 
 
 def thread_times(pid):
@@ -236,6 +250,7 @@ def measure(args, binary, scenario, cols, rows, env):
     script = {
         "visual": "scripts/consumo/visual.lua",
         "larga": "scripts/consumo/larga.lua",
+        "ajuste-pesado": "scripts/ejemplos/28-mod-por-golpe.lua",
     }.get(scenario, "scripts/consumo/cancion.lua")
     argv = [binary, "--edit", script] + (["--allow-midi"] if args.midi else [])
     term = Pty(argv, cols, rows, env)
@@ -267,8 +282,9 @@ def measure(args, binary, scenario, cols, rows, env):
         mover = threading.Thread(target=mouse_mover, args=(term, cols, rows, stop), daemon=True)
         mover.start()
         time.sleep(0.5)
-    if scenario == "ajuste":
-        term.send(b"\x1b[B" * 9)  # a la línea 10
+    if scenario in ("ajuste", "ajuste-pesado"):
+        down = 9 if scenario == "ajuste" else 18
+        term.send(b"\x1b[B" * down)  # a la línea del :gain
         time.sleep(0.3)
         mover = threading.Thread(target=adjuster, args=(term, stop), daemon=True)
         mover.start()
@@ -278,6 +294,7 @@ def measure(args, binary, scenario, cols, rows, env):
         mover.start()
         time.sleep(0.5)
     t0 = thread_times(term.pid)
+    p0 = process_ticks(term.pid)
     b0, w0, f0 = term.counters()
     if window:
         wt0 = thread_times(window.pid)
@@ -297,6 +314,7 @@ def measure(args, binary, scenario, cols, rows, env):
         time.sleep(0.05)
     elapsed = time.monotonic() - start
     t1 = thread_times(term.pid)
+    p1 = process_ticks(term.pid)
     b1, w1, f1 = term.counters()
     window_cpu = window_kbps = None
     if window:
@@ -339,6 +357,7 @@ def measure(args, binary, scenario, cols, rows, env):
         "audio": threads.get(audio, 0.0) if audio else 0.0,
         "otros": sum(v for k, v in threads.items() if k not in ("ui", audio)),
         "total": sum(threads.values()),
+        "proceso": 100.0 * (p1 - p0) / TICK / elapsed,
         "kB/s": (b1 - b0) / elapsed / 1024,
         "cuadros/s": (f1 - f0) / elapsed,
         "escrituras/s": (w1 - w0) / elapsed,
@@ -446,7 +465,7 @@ def main():
                     rs = runs[b]
                     med = lambda key: statistics.median(r[key] for r in rs)
                     r = dict(rs[0])
-                    for key in ("ui", "audio", "otros", "total", "kB/s", "cuadros/s"):
+                    for key in ("ui", "audio", "otros", "total", "proceso", "kB/s", "cuadros/s"):
                         r[key] = med(key)
                     r["bin"] = b
                     rows_out.append(r)
@@ -454,6 +473,7 @@ def main():
                     print(
                         f"{label}{r['escenario']:<13} {r['tamano']:>7} {r['ui']:6.1f} {r['audio']:7.1f} {r['otros']:7.1f} "
                         f"{r['kB/s']:8.1f} {r['cuadros/s']:9.1f}  {share(r['lentos_ui'])} / {share(r['lentos_audio'])}"
+                        f"  proceso {r['proceso']:.1f}"
                         + (
                             f"  ventana {statistics.median(x['ventana'] for x in rs):.1f} % · "
                             f"{statistics.median(x['ventana kB/s'] for x in rs):.1f} kB/s v."

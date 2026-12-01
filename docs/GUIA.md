@@ -2450,7 +2450,7 @@ mientras cambia, la línea de abajo del editor dice qué es, su valor con la
 unidad, su rango con una barra y cuándo se oye:
 
 ```text
-◆ fx("filter") cutoff = 3366 Hz  ━━━━━━━━━━━╾────  20–20000 Hz · log  suena ya · Esc cancela
+◆ fx("filter") cutoff = 3366 Hz  ━━━━━━━━━━━╾────  20–20000 Hz · log  en vivo · Esc cancela
 ```
 
 - **Un gesto, un paso de deshacer.** Todo lo que cambia mientras deslizas
@@ -2489,15 +2489,15 @@ unidad, su rango con una barra y cuándo se oye:
   (`subir_numero`, `bajar_numero`, `subir_numero_diez`,
   `bajar_numero_diez`).
 
-**Qué números valen:** los escritos tal cual (enteros, decimales y
-negativos) en los argumentos de una llamada y en los campos de una tabla,
-en cualquier línea y varios por línea. **No** valen, y la interfaz lo dice
-si lo intentas: los números dentro de una cadena (los patrones de
-`steps("1 . 3 .")` y las llaves `3{lp=800}` de la mini-notación: en esta
-versión, no), los de los comentarios, los hexadecimales y con exponente
-(`0x10`, `1e3`), y los que están sueltos fuera de una llamada o una tabla
-(`local x = 3`). Un número dentro de una expresión (`gain(0.5 * x)`) se
-ajusta sin rango.
+**Qué números valen:** cualquiera escrito tal cual (enteros, decimales y
+negativos): en los argumentos de una llamada, en los campos de una tabla,
+en una variable (`local nivel = 0.8`) o dentro de una expresión, en
+cualquier línea y varios por línea. Los que no son el valor entero de un
+parámetro del registro (una variable, `gain(0.5 * x)`) se ajustan sin
+rango. **No** valen, y la interfaz lo dice si lo intentas: los números
+dentro de una cadena (los patrones de `steps("1 . 3 .")` y las llaves
+`3{lp=800}` de la mini-notación: en esta versión, no), los de los
+comentarios, y los hexadecimales y con exponente (`0x10`, `1e3`).
 
 **Qué modificador usar en cada terminal.** El de `ajuste_numeros` en
 `[editor]`: `"ctrl"` (por defecto), `"alt"` o `"no"` (apagado). Shift no se
@@ -2521,34 +2521,58 @@ La primera vez en la sesión que la rueda pasa por encima de un número sin
 el modificador (y nunca ha llegado con él), la línea de mensajes recuerda
 el gesto y la alternativa: así se nota si la terminal se lo está quedando.
 
-**Cuándo se oye.** Depende del número, y la línea del gesto lo dice:
+**Cuándo se oye.** Mientras deslizas, el texto con el número nuevo se
+evalúa aparte (20 veces por segundo como mucho, en otro hilo, sin tocar lo
+que suena) y se compara con lo que suena. No importa cómo esté escrito el
+número: en la tabla del efecto, en una variable que usan dos pistas, en
+una cuenta (`cutoff = base * 2`). La línea del gesto dice lo que sale:
 
-- **«suena ya»**: el número es, seguro, el valor de un parámetro que se
-  mueve de forma continua en una sola pista: una clave de la tabla de
-  `:fx(…)` (`cutoff`, `q`, `mix`, `level`...), `:gain`, `:pan`, el nivel
-  de `:send`, o una clave de la tabla de `synth`, `sh101`, `subharm` o `kick` que
-  va a una sola pista. Mientras deslizas, el sonido lo sigue (unas 30
-  veces por segundo, suavizado: sin escalones ni clics). Al acabar, el
-  texto se carga y entra en el compás siguiente; justo entonces el valor
-  en vivo se retira, así que lo que suena y lo que dice el texto son
-  siempre lo mismo. Esc vuelve también el sonido a como estaba.
-- **«se oirá en el compás siguiente (…)»**: todo lo demás, con el motivo
-  entre paréntesis. El texto cambia mientras deslizas y suena al acabar,
-  con la carga. Pasa con lo que no es un parámetro continuo (`bpm`,
-  `slice(8)`, `bits`, los pasos), con lo que tiene una curva (`ramp`,
-  `lfo`, una lane), con una llamada que se hace más de una vez (en un
-  bucle, en una función llamada dos veces, o dos llamadas iguales en la
-  misma línea: `:fx("lowpass", …):fx("lowpass", …)`; ponlas en líneas
-  distintas), con un `:gain` que otra línea cambia después, con un
-  sintetizador que va a varias pistas, en una canción con secciones o
-  variantes, si el texto tiene cambios sin cargar, y en la ventana aparte
-  del editor (`--split`, que no tiene el motor: el gesto cambia su texto y
-  la principal carga al acabar).
+| La línea dice | Qué cambia | Cuándo se oye |
+| --- | --- | --- |
+| **en vivo** | el valor de un parámetro continuo que ya existe: los de los efectos de pista (`cutoff`, `q`, `mix`, `drive`, `level`...), `:gain`, `:pan`, los envíos, los parámetros continuos de los sintetizadores (`synth`, `sh101`, `subharm`, `kick`, `fm`), los de los buses (`bus()`: `size`, `level`, `feedback`...), el valor de partida de una macro (`macro_init`) y los puntos de una lane (su valor y su posición) | ya: el sonido lo sigue con un suavizado de unos milisegundos, sin escalones ni clics |
+| **en el siguiente golpe** | lo que cada golpe lee al nacer: los valores de los pasos (los de `3{lp=800}` o `x@0.5`, si salen de una variable o una cuenta: los escritos dentro de la cadena no se ajustan con el ratón), la forma de los cortes (`attack`, `release`, `pan`, `length`, `crossfade`, `bend`, `bend_time`, `formant` de `cortes:set`), `:pitch`, `:formant`, `:swing`, `:humanize`, los efectos de un corte (`cortes:fx`), los granos, y los parámetros por golpe del bombo (`sweep_t`, `tail`...) | en el golpe siguiente de esa pista (el que ya suena sigue como empezó) |
+| **automatizado (…)** | el valor escrito de un parámetro que sigue una curva (`ramp`, `lfo`, una lane o una macro) | mientras la curva mande, no se oye: el cambio queda en el código y entra al soltar, con la carga |
+| **al compás siguiente (motivo)** | todo lo estructural: los pasos y patrones, los cortes y sus límites (`slice(8)`, `slice_at`), qué pistas, efectos o lanes hay y de qué tipo, los parámetros que no son continuos (`bits`, `voices`, `wave`, `stages`, el `time` del delay, la ADSR del FM...), las longitudes y divisiones, el tempo (`bpm`: el motor lo cambia al empezar el compás, para no mover la rejilla a mitad), los grupos, los mod sets, las visualizaciones; también una canción con secciones o variantes, un texto que falla con ese valor, un script que no da lo mismo dos veces (azar sin semilla) y un texto con cambios sin cargar | al acabar el gesto, con la carga, al empezar el compás siguiente |
 
-Si la carga falla, sigue sonando lo anterior (también en ese parámetro) y
-el error sale en el editor. El sonido tarda en seguir a los dedos unas
-decenas de milisegundos: el motor llega al 90 % de un cambio en unos 35 ms,
-más lo que tarda la salida de audio (el bloque y el búfer de PipeWire).
+Por qué así: lo que es solo un número de algo que ya está sonando se
+puede cambiar sin tocar nada más; lo que cambia la forma de la canción
+tiene que entrar entero y a la vez, al compás, para que nunca suene una
+mezcla de lo viejo y lo nuevo. Si un mismo número mueve cosas de dos
+filas (una variable que va a un volumen y a un pitch), se oye cada una
+cuando le toca.
+
+- **Al acabar** el gesto, el texto se carga (un paso de deshacer) y entra
+  en el compás siguiente; justo entonces se retira lo que sonaba en vivo,
+  y como es el mismo valor, no hay salto (si hubiera una diferencia, se
+  empalma en 20 ms). Lo que suena y lo que dice el texto acaban siempre
+  igual.
+- **Esc** devuelve el número y el sonido a como estaban (en unos 20 ms,
+  sin esperar al compás).
+- **Si el texto falla** con un valor, ese valor no suena (la línea dice
+  «al compás siguiente (el script falla: …)»); si el gesto acaba ahí, la
+  carga falla, el error sale en el editor, y todo vuelve a lo que sonaba.
+- **Guardar (Ctrl-S), cargar o recargar del disco** a mitad del gesto lo
+  acaba antes, con su último valor.
+- **Quién manda**: mientras dura el gesto, el valor que mueves manda sobre
+  un mando MIDI asignado al mismo parámetro y sobre el corte por paso
+  (`3~800`) del primer filtro; al acabar, el mando vuelve a mandar si lo
+  habías movido (como siempre con los mandos). Lo que sigue una lane, un
+  `ramp`, un `lfo` o una macro no se toca: lo dice «automatizado».
+- **Con un script con azar sin semilla** (`chance` sin `seed`), evaluarlo
+  dos veces no da lo mismo, así que la comparación no sirve; entonces solo
+  suena en vivo un número escrito tal cual como valor de un parámetro
+  continuo de una sola pista (la clave de un `:fx`, `:gain`, `:pan`, un
+  envío o la tabla de un sintetizador), que se sabe seguro sin evaluar.
+- **En la ventana aparte del editor** (`--split`) es igual: la principal,
+  que tiene el motor, hace la comparación y le dice al editor cuándo se
+  oye.
+- **Lo que tarda**: del paso de la rueda a que el valor sale hacia el
+  motor, unos milisegundos (lo que tarda una evaluación); con un
+  deslizamiento continuo, hasta 50 ms más (20 evaluaciones por segundo).
+  Después, el motor llega al 90 % del cambio en unos 35 ms, más lo que
+  tarda la salida de audio (el bloque y el búfer de PipeWire, unos 20 ms).
+  Mientras dura el gesto, evaluar cuesta unos 12 puntos de un núcleo; sin
+  gesto, nada.
 
 **Modo vim.** Con `modo = "vim"` en `[editor]` (o «Modo vim» en la paleta,
 para la sesión), el editor tiene dos modos, que se ven en su borde

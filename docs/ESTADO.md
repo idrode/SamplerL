@@ -5292,6 +5292,249 @@ Asahi.
   el «suena ya» y el porqué de lo que no, el ritmo de 30 por segundo, el
   texto sin cargar y Esc.
 
+## Ajuste en vivo
+
+Continuación de «Ajustar números con el ratón» (sin fase propia): mientras
+se ajusta un número, el sonido cambia ya, no al acabar en el compás
+siguiente. Inventario y decisión de partida en
+[AJUSTE-VIVO-ESTADO.md](AJUSTE-VIVO-ESTADO.md); lo de «Que suene mientras
+se ajusta» de arriba (un solo destino seguro por gesto) queda sustituido
+por esto, con aquello de respaldo.
+
+### Excepción a «los cambios entran al compás» (decisión deliberada)
+
+La regla 4 de `CLAUDE.md` sigue para todo lo estructural. La excepción,
+acotada al gesto de ajustar un número:
+
+| Cuándo | Qué | Cómo llega al motor |
+| --- | --- | --- |
+| en vivo | el **valor** de un parámetro continuo que ya existe (`api::Auto::Smooth`): efectos de pista, volumen, pan, envíos, sintetizadores, buses; el valor de partida de una macro; los puntos de una lane | ranuras del gesto (`engine::knob`), `set_macro`, `Controller::set_lanes_now` |
+| en el siguiente golpe | lo que cada golpe lee al nacer (`Auto::PerHit`/`PerGrain` y los valores de los pasos): forma de los cortes, `:pitch`, `:formant`, swing, humanize, efectos por corte, granos, parámetros por golpe del bombo | el patrón de esa pista ya (`Controller::set_pattern_now`), con el mismo estado de sus efectos |
+| al compás | todo lo estructural, `Auto::No`, el tempo, los grupos, los mod sets | la carga de siempre |
+
+`bpm` va al compás: el motor solo cambia el tempo al empezar un compás
+(`SetBpm` pendiente hasta el paso 0); cambiarlo a mitad movería la rejilla
+y no es un valor que se pueda suavizar sin saltos de posición. Los grupos
+y los mod sets entran al compás porque su tabla no tiene camino «ya» y
+no compensaba hacerlo (21 de los 402 números de las recetas son de mod
+sets, 7 de grupos).
+
+### Cómo se sabe qué mueve un número: evaluación en sombra (A), con B de respaldo
+
+**Decisión**: la opción A (evaluar y comparar), con la anotación de sitios
+de antes (`script::live`, B) solo para los scripts que no dan lo mismo dos
+veces. Medido antes de elegir: evaluar una receta cuesta de 0,3 a 1,7 ms
+a toda velocidad (ver el inventario).
+
+- **`script::shadow::diff(lo_que_suena, lo_nuevo, ranuras)`** compara dos
+  `Song`. Cada pista se destructura entera (un campo nuevo de `TrackDef`
+  obliga a decidir allí si es estructura o valor). Estructura: el sample
+  (el mismo `Arc`, o los mismos frames si es el frame de silencio de un
+  sintetizador), los cortes, la longitud, el time-stretch, los cortes
+  precalculados, el modo, choke, MIDI, mute y solo, las lanes, sidechains
+  y mod set, las curvas (sin los extremos de las de lane, que salen de sus
+  puntos), y en cada golpe qué corte, el retrigger, el hold, si va al
+  revés o ligado y qué llaves lleva. Valores: los números de cada golpe, y
+  en los efectos los parámetros continuos del registro (se comprueba con
+  `Fx::with_param_value`, lo contrario de `param_value`: el efecto nuevo
+  con los valores de antes en lo continuo tiene que ser igual al de
+  antes). Un parámetro del sintetizador se reconoce por su nombre en el
+  registro a través del preset de su tipo (`res` es `resonance` en el
+  núcleo: la lista del MIDI learn no lo veía). Da un `Verdict`: `Live`
+  con los cambios (mandos con su rango entero, macros, lanes, pistas con
+  valores por golpe, parámetros automatizados) o `Bar` con el motivo.
+  Dos pistas con el mismo parámetro son dos cambios con su ranura del
+  motor cada uno (por el nombre de la pista).
+- **`script::shadow::Shadow`**: un hilo `sombra` con una copia de lo que
+  usa la evaluación (`ScriptHost::shadow_setup`: `eval_worker` con su
+  propio contador de vigilancia, la canción que suena, las ranuras y las
+  macros en vivo). Evalúa con `ScriptHost::eval` (los mismos límites de
+  memoria y tiempo y el mismo vigilante que una carga) y con la red de
+  pánicos. Solo guarda la última evaluación pendiente; un gesto nuevo
+  descarta lo del anterior. Lo primero de cada gesto es el texto de
+  partida: si no da lo mismo que suena (`When::Nothing`), el gesto no usa
+  la sombra.
+- **`NowParts`**: para lo que entra ya sin ser un mando, los patrones de
+  las pistas con valores por golpe (con la etiqueta del patrón que suena,
+  para que el resaltado siga) y la tabla de lanes; se montan en el hilo de
+  la sombra.
+- **Cualquier número del código** se puede ajustar ahora
+  (`lint::number_at` ya no rechaza los de fuera de una llamada o una
+  tabla): una variable es justo el caso que la sombra resuelve. Y un
+  número tras `{` en una tabla dentro de otra (`{ {0.25, 1} }`) ya no se
+  toma por negativo (el `-` se buscaba sin mirar que fuera un `-`).
+
+**Cobertura** (`cargo run --release -p script --example ajuste_vivo`: cada
+número de las 36 recetas, un paso, sin semilla como en la interfaz): de
+402 números, **35,6 % en vivo y 4,0 % en el siguiente golpe** (39,6 %
+suenan antes del compás), 0,5 % automatizados, 0,2 % no cambian nada y
+59,7 % al compás. De estos, los motivos: 54 parámetros de sintetizador que
+el registro marca `No` (forma de onda, voces, ADSR del FM), 41 de cortes,
+34 de `bpm`, 21 de mod sets, 11 de las dos recetas con azar sin semilla,
+10 de la forma de un corte (`dur`, `fit`, `warp`), 9 de pasos, 7 de grupos
+y el resto, valores que hacen fallar el script con un paso grueso.
+
+### El motor: ranuras, cola que junta y fundido
+
+- **Ocho ranuras de gesto** (`knob::GESTURES`) tras los 16 mandos: un
+  número puede mover varios parámetros. `Controller::gesture(ranura,
+  destino, valor)`; `Batch::release_gestures(máscara)` retira las de la
+  máscara al compás de su carga. Un valor nuevo en una ranura anula la
+  retirada pendiente de esa ranura.
+- **Sin saltos al irse**: una ranura quitada o retirada baja su peso a 0
+  en 20 ms (`GESTURE_RETURN_SECONDS`) y después se libera. Si el valor
+  escrito y el último en vivo coinciden, no se nota; si no, es un empalme
+  de 20 ms.
+- **`LiveQueue`** (en el hilo de control, de tamaño fijo): junta lo que
+  llega antes de poder mandarse (solo el último de cada ranura), lo manda
+  por la cola de órdenes a 60 por segundo como mucho por ranura
+  (`LIVE_RATE`), recorta a 0–1 (el rango del mando es el entero del
+  parámetro) y pasa NaN e infinitos a 0. Con la cola de órdenes llena no
+  sale nada, no bloquea, y lo de esa ranura sigue esperando (lo nuevo lo
+  sustituye). **Decisión**: es el camino de los mandos MIDI (la misma cola
+  `rtrb` y el mismo `KnobState`), sin otra cola: la fusión va antes de la
+  cola, donde no hay prisa, y en el motor una ranura ya es «el último
+  valor».
+- **`Controller::set_lanes_now`** cambia la tabla de lanes al momento y
+  **`set_pattern_now`** el patrón de una pista (los efectos conservan su
+  estado con `FxState::update`; un retrigger a medias sigue). Lo viejo
+  vuelve por la cola de basura. Quien llama garantiza que solo cambian
+  valores (lo dice la diferencia).
+- `engine/tests/no_alloc.rs`: ráfagas de valores cada 4 ms en cinco
+  ranuras (efecto, volumen, envío, bus y sintetizador) por la cola que
+  junta, con la cola de órdenes llena a ratos, una ranura quitada a mitad
+  y el parámetro desapareciendo (la pista pasa a un patrón con un efecto
+  menos, otra se queda sin patrón); y 40 tablas de lanes y patrones «ya»
+  con todo sonando. Cero reservas en `process`.
+
+### La interfaz (`tui/src/app/live.rs`)
+
+- Al empezar el gesto, si el texto es el cargado, la sombra arranca con
+  el texto de partida («comprobando si suena en vivo...»). Cada paso deja
+  el texto nuevo esperando y se pide su evaluación a 20 por segundo como
+  mucho (`SHADOW_EVERY`, ver «Consumo»). Lo que vuelve se aplica: los
+  mandos a su ranura (la que ya tenía ese parámetro, o una libre: las de
+  un gesto anterior se liberan cuando pasa el compás de su carga), macros,
+  lanes y patrones; lo que deja de cambiar vuelve a su valor de antes.
+- **Al acabar**: la carga normal con `ScriptHost::release_gestures(máscara)`;
+  si llega, el valor de cada ranura pasa a ser el de la canción cargada
+  (sin esperar a la última evaluación) y se retiran al compás; si no
+  llega, todo vuelve a lo que suena (ranuras quitadas con su fundido, las
+  macros a su valor, las lanes y los patrones de la canción que suena).
+  **Esc** hace lo mismo que una carga que no llega, y deja el texto como
+  estaba.
+- **`App::load`** durante un gesto lo acaba antes (y es el gesto el que
+  carga): así Ctrl-S, Ctrl-L y cualquier carga cierran el gesto con su
+  último valor; `reload_external` (F3) también lo acaba antes de cambiar
+  el texto.
+- **Si la sombra no sirve** (el texto de partida no da lo mismo): lo que
+  se sabe seguro del literal (`script::live::resolve`) en una ranura; si
+  tampoco, «al compás siguiente (el script no da lo mismo dos veces
+  (¿azar sin semilla?))».
+- **La ventana aparte del editor** (protocolo 9): manda `gesto empieza`,
+  `gesto valor`, `gesto acaba` (antes de la carga) y `gesto cancela`; la
+  principal hace lo mismo que con su editor (sin el respaldo B: no tiene
+  el literal) y le devuelve `envivo` con lo que enseñar.
+- **El indicador**: la línea ⓘ del gesto dice «en vivo», «en el
+  siguiente golpe», «automatizado (…): el cambio queda en el código y
+  entra al soltar, pero la curva manda» o «al compás siguiente (motivo)».
+  Sin caracteres fuera de ASCII que no tuviera antes. Sin gesto, nada
+  cambia del dibujo en reposo.
+- **Quién manda** (decisión, la propuesta): el gesto manda sobre un mando
+  MIDI del mismo parámetro y sobre el corte por paso del primer filtro
+  (`KnobLive::find` mira antes las ranuras del gesto, y en `drive_block`
+  el mando va encima del corte por paso); lo que sigue una curva (lane,
+  `ramp`, `lfo`, macro) no se mueve: «automatizado». Al retirarse, un
+  mando MIDI que se había movido vuelve a mandar, como siempre.
+
+### Latencia
+
+- Interfaz (test `the_live_latency_is_measured`, release, reloj de
+  verdad): de un paso de la rueda a que su valor sale hacia el motor, de
+  **1,4 a 3,2 ms** (una evaluación y la diferencia) con pasos más separados
+  que 50 ms; deslizando sin parar, hasta 50 ms más por el ritmo de la
+  sombra. El primer paso espera además la comprobación del texto de
+  partida (otra evaluación).
+- Motor (de antes, sin cambios): 10,7 ms en entrar y 34,7 ms al 90 % de un
+  cambio en trozos de 128 frames.
+- **De extremo a extremo**, con un bloque de 256 frames y el quantum de
+  PipeWire (1024, 21 ms): el primer cambio se empieza a oír en unos
+  **35–45 ms** y llega al 90 % en unos **60 ms**; deslizando sin parar,
+  de **60 a 110 ms** al 90 %. La salida de audio no está medida (Claude
+  Code no abre la tarjeta).
+
+### Consumo
+
+`scripts/medir-consumo.py` con un escenario nuevo, `ajuste-pesado` (como
+`ajuste`, sobre la receta determinista más pesada,
+`28-mod-por-golpe.lua`), y la columna `proceso` (la CPU del proceso entero:
+las evaluaciones corren en hilos cortos que no salen por hilo). x86_64,
+release, 8 s, gobernador `powersave`, el binario de antes contra el de
+ahora:
+
+| escenario | tamaño | ui % | audio % | proceso % antes → ahora |
+| --- | --- | --- | --- | --- |
+| parado | 80×24 | 0,5 → 0,5 | 1,1 → 1,0 | 1,5 → 1,6 |
+| sonando | 80×24 | 3,6 → 3,5 | 8,1 → 8,5 | 11,7 → 12,2 |
+| parado | 200×50 | 0,7 → 0,7 | 1,0 → 1,1 | 1,9 → 2,0 |
+| sonando | 200×50 | 8,3 → 8,1 | 8,3 → 8,6 | 16,7 → 16,9 |
+| ajuste | 80×24 | 4,4 → 4,7 | 8,2 → 9,0 | 12,5 → 24,9 |
+| ajuste-pesado | 80×24 | 4,7 → 5,4 | 5,6 → 5,9 | 10,5 → 23,5 |
+| ajuste | 200×50 | 9,3 → 10,4 | 8,3 → 9,0 | 17,8 → 31,1 |
+| ajuste-pesado | 200×50 | 11,2 → 11,5 | 5,7 → 6,0 | 16,7 → 29,5 |
+
+Sin gesto, lo de antes (el ruido de la medición). **Durante un gesto, unos
+12 o 13 puntos de un núcleo** para la sombra. **Decisión**: 20
+evaluaciones por segundo y no 30. Cada una cuesta 1,5 ms con la CPU a toda
+velocidad, pero con huecos entre ellas el gobernador baja la frecuencia y
+llega a 6,4 ms (medido aparte: 30 por segundo daban 23 puntos). Con 20, la
+latencia de un deslizamiento continuo sube como mucho 17 ms.
+
+### Tests
+
+- `engine/src/knob.rs`: la cola junta y deja el último, respeta su ritmo,
+  no bloquea con la cola de órdenes llena (y sale después), recorta al
+  rango y quita NaN e infinitos; varias ranuras con su parámetro, una
+  retirada sin saltos y un valor nuevo que anula la retirada.
+- `engine/tests/live_now.rs`: un patrón «ya» se oye en el golpe siguiente
+  y no en el compás; una tabla de lanes «ya» mueve su parámetro antes del
+  compás; quitar el gesto sobre un tono continuo no da un salto mayor que
+  el de la onda; `with_param_value` deshace `param_value` en todos los
+  efectos.
+- `script/tests/shadow.rs`: el mismo texto no da diferencia; un valor
+  calculado (`base * 2`) mueve su parámetro; una variable de dos pistas
+  mueve las dos sin confundirlas; volumen, pan, envío, sintetizador, bus y
+  `q`, en vivo; `:pitch` y una llave de un paso, en el siguiente golpe (con
+  su patrón); un parámetro con lane, automatizado; los puntos de una lane,
+  en vivo; lo estructural nunca en vivo (cortes, tempo, pasos, longitud y
+  puntos de una lane, una variable que elige el corte); un número que va
+  a un volumen y a un pitch, las dos cosas; `macro_init`, en vivo; la
+  sombra comprueba el texto de partida y se queda con la última; un script
+  que falla y uno con azar sin semilla recaen al compás; lo de otro gesto
+  se ignora.
+- `tui/src/tests/adjust.rs`: un volumen se oye antes del compás y al
+  acabar el texto lo sustituye sin cambiar el nivel; Esc lo devuelve sin
+  esperar al compás; guardar durante el gesto lo cierra con su valor (un
+  paso de deshacer); cuándo se oye según lo que cambia (variable de dos
+  pistas, pitch, `bpm`, parámetro con lane, punto de lane, `slice`); texto
+  sin cargar y azar sin semilla (respaldo B); la latencia; un texto final
+  que falla devuelve el sonido y enseña el error; recargar del disco
+  cierra antes el gesto; un valor por golpe entra con el patrón y Esc lo
+  devuelve; la ventana aparte del editor suena en vivo por la principal,
+  Esc lo devuelve y al acabar la principal carga el texto.
+- golden.rs igual, y `scripts/comparar-audio.sh` contra el binario de
+  antes: 37 canciones iguales bit a bit (8 compases; las dos recetas con
+  azar sin semilla no se comparan, como siempre).
+
+### Qué probar a mano (Asahi, auriculares)
+
+Ctrl y deslizar con dos dedos sobre un `cutoff`, un `:gain` y un envío
+mientras suena: debe cambiar al instante y sin clics. Sobre un parámetro de
+forma de corte (`attack` de `cortes:set`) o `:pitch`: «en el siguiente
+golpe». Sobre `bpm` o el `8` de `slice(8)`: «al compás siguiente». Sobre un
+parámetro con `auto()`: «automatizado». Esc a mitad; Ctrl-S a mitad. Lo
+mismo en kitty y dentro de tmux, y en la ventana aparte del editor.
+
 ## Solapes de frecuencia y sidechain
 
 Pedida por el usuario, sin fase propia: ver de un vistazo dónde se pisan dos

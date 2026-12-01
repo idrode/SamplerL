@@ -716,19 +716,41 @@ track("drums", amen):steps("1 . 2 .  1 . 2 .  1 . 2 .  1 . 2 ."):chance(0.5, "mu
     assert!(app.live_sent_for_test() > 0);
 }
 
+/// Con el reloj de verdad: de cada paso de la rueda a que su valor sale
+/// por la cola del motor (sin el motor ni la salida de audio, medidos
+/// aparte en `engine::knob`).
 #[test]
 fn the_live_latency_is_measured() {
     let (mut app, _engine) = open_numbers("adjust_live_latency");
-    let mut t = Instant::now();
     let at = on(&app, 3, "3000");
-    slide(&mut app, at, true, 10, &mut t);
-    let (evals, took, latency) = app.live_stats_for_test();
-    assert!(evals >= 2, "{evals}");
+    let mut delays = Vec::new();
+    for step in 0..8 {
+        let sent = app.live_sent_for_test();
+        let start = Instant::now();
+        app.mouse_at(MouseAction::ZoomIn, at.0, at.1, CTRL, start);
+        loop {
+            app.adjust_tick_for_test(Instant::now());
+            if app.live_sent_for_test() > sent {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(5), "no sale");
+            std::thread::sleep(Duration::from_micros(200));
+        }
+        // El primero espera la comprobación del texto de partida.
+        if step > 0 {
+            delays.push(start.elapsed());
+        }
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    let (evals, took, _) = app.live_stats_for_test();
+    let max = delays.iter().max().unwrap();
     eprintln!(
-        "sombra: {evals} evaluaciones, {:?} de media; del paso al valor: {:?}",
-        took / evals as u32,
-        latency
+        "sombra: {evals} evaluaciones, {:?} de media; del paso a la cola del motor: {delays:?}",
+        took / evals as u32
     );
+    // Con pasos más separados que el ritmo de la sombra (50 ms), lo que
+    // tarda una evaluación y nada más.
+    assert!(*max < Duration::from_millis(200), "{delays:?}");
 }
 
 #[test]

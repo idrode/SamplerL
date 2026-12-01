@@ -4,8 +4,8 @@
 //! Al empezar el gesto, una copia de lo que usa la evaluación va al hilo de
 //! la sombra ([`script::shadow::Shadow`]), que evalúa el texto de partida y
 //! comprueba que sale lo mismo que suena. Después, cada valor nuevo del
-//! texto se evalúa allí (unas 30 veces por segundo como mucho; solo cuenta
-//! la última pendiente) y lo que diga la diferencia con lo que suena se
+//! texto se evalúa allí (20 veces por segundo como mucho; solo cuenta la
+//! última pendiente) y lo que diga la diferencia con lo que suena se
 //! manda al motor:
 //!
 //! - parámetros continuos con valor fijo: a una ranura del gesto
@@ -45,9 +45,12 @@ macro_rules! glive {
     };
 }
 
-/// Lo menos que pasa entre dos evaluaciones en sombra (unas 30 por
-/// segundo).
-pub const SHADOW_EVERY: Duration = Duration::from_millis(33);
+/// Lo menos que pasa entre dos evaluaciones en sombra: 20 por segundo.
+/// Cada una cuesta ~1,5 ms a toda velocidad, pero con huecos entre ellas
+/// la CPU baja de frecuencia (`powersave`) y llega a ~6 ms: a 30 por
+/// segundo eran más de 20 puntos de un núcleo durante el gesto (medido con
+/// `scripts/medir-consumo.py`, escenarios `ajuste` y `ajuste-pesado`).
+pub const SHADOW_EVERY: Duration = Duration::from_millis(50);
 
 /// Lo que dura más allá de un gesto: el hilo de la sombra, la cola del
 /// motor y de quién es cada ranura.

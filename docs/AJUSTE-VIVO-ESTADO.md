@@ -150,3 +150,9 @@ escalares de parámetros que ya existen. **B queda de respaldo** en el
 único caso en que A no puede decidir y B sí sabe seguro: un script no
 determinista (la comprobación inicial de A falla) en el que el literal va
 tal cual a un parámetro continuo.
+
+## Resultado
+
+Hecho: ver «Ajuste en vivo» en [ESTADO.md](ESTADO.md) (cobertura de las
+recetas, latencia, consumo, tests) y la tabla de «Cuándo se oye» en
+[GUIA.md](GUIA.md).
