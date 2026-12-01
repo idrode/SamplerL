@@ -45,6 +45,7 @@ pub mod lint;
 pub mod live;
 pub mod panics;
 pub mod sandbox;
+pub mod syntax;
 
 /// `n` compases como texto: «1 compás», «4 compases».
 pub fn bars_text(n: u64) -> String {

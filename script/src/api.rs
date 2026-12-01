@@ -7181,6 +7181,52 @@ pub fn snippet(name: &str) -> Option<&'static Snippet> {
     SNIPPETS.iter().find(|s| s.name == name)
 }
 
+/// Las tablas de parámetros sueltas del registro (las de los efectos, los
+/// buses, los sintetizadores y los dispositivos de modulación van en sus
+/// listas): todo lo que puede ser la clave de una tabla de opciones.
+pub const PARAM_TABLES: &[&[FxParam]] = &[
+    TRACK_PARAMS,
+    SLICE_PARAMS,
+    SAMPLE_PARAMS,
+    CUT_PARAMS,
+    INSTRUMENT_PARAMS,
+    SUB_BLOCK_PARAMS,
+    ACID_PARAMS,
+    SUB_PARAMS,
+    LAYER_PARAMS,
+    SUBHARM_PARAMS,
+    SH101_PARAMS,
+    KICK_PARAMS,
+    FM_PARAMS,
+    FM_OP_PARAMS,
+    ARP_PARAMS,
+    LANE_PARAMS,
+    VIZ_PARAMS,
+    GRAIN_PARAMS,
+    MOD_DOMAINS,
+    MOD_COMMON,
+];
+
+/// Los nombres de todas las claves de tablas de opciones que el registro
+/// conoce (con repeticiones): las de [`PARAM_TABLES`], las de los efectos,
+/// buses, sintetizadores y dispositivos de modulación, y las de las llaves
+/// de un paso de bombo o de forma ([`KICK_STEP_KEYS`], [`STEP_SHAPE_KEYS`]).
+pub fn param_names() -> impl Iterator<Item = &'static str> {
+    let lists = EFFECTS
+        .iter()
+        .chain(BUSES)
+        .chain(SYNTHS)
+        .chain(MOD_DEVICES)
+        .map(|e| e.params);
+    PARAM_TABLES
+        .iter()
+        .copied()
+        .chain(lists)
+        .flat_map(|t| t.iter().map(|p| p.name))
+        .chain(KICK_STEP_KEYS.iter().copied())
+        .chain(STEP_SHAPE_KEYS.iter().copied())
+}
+
 /// Funciones de un receptor.
 pub fn functions(receiver: Receiver) -> impl Iterator<Item = &'static Function> {
     FUNCTIONS.iter().filter(move |f| f.receiver == receiver)

@@ -209,8 +209,9 @@ fn tutorial_states() -> Vec<(String, bool, String)> {
 /// El linter del editor no marca nada en ningún script de la guía, del
 /// tutorial (en cada paso), de las recetas ni de los de medir el consumo:
 /// la prueba de que no da falsos positivos en código que funciona.
-#[test]
-fn the_linter_finds_nothing_in_working_scripts() {
+/// Los scripts que funcionan: los bloques de la guía y del tutorial, cada
+/// estado del tutorial, las recetas y los de medir el consumo.
+fn working_scripts() -> Vec<(String, String)> {
     let mut scripts: Vec<(String, String)> = Vec::new();
     for file in [GUIDE, TUTORIAL] {
         for (line, source) in lua_blocks(&doc(file)) {
@@ -229,6 +230,12 @@ fn the_linter_finds_nothing_in_working_scripts() {
             }
         }
     }
+    scripts
+}
+
+#[test]
+fn the_linter_finds_nothing_in_working_scripts() {
+    let scripts = working_scripts();
     assert!(scripts.len() > 100, "solo {} scripts", scripts.len());
     let mut found = Vec::new();
     for (name, source) in &scripts {
@@ -490,4 +497,31 @@ fn every_tutorial_step_links_to_the_guide_and_back() {
             "{step}: falta su línea de referencia a la guía"
         );
     }
+}
+
+/// El resaltado de sintaxis lee todos los scripts que funcionan sin nada
+/// que Lua no entienda y sin trozos vacíos ni que se pisen.
+#[test]
+fn the_highlighter_reads_every_working_script() {
+    use script::syntax::{Class, spans};
+    let scripts = working_scripts();
+    let mut found = Vec::new();
+    for (name, source) in &scripts {
+        let lines: Vec<&str> = source.lines().collect();
+        for (row, (line, spans)) in lines.iter().zip(spans(&lines)).enumerate() {
+            let chars: Vec<char> = line.chars().collect();
+            let mut end = 0;
+            for s in &spans {
+                let text: String = chars[s.cols.clone()].iter().collect();
+                if s.cols.is_empty() || s.cols.start < end {
+                    found.push(format!("{name}:{}: trozo vacío o que se pisa", row + 1));
+                }
+                if s.class == Class::Invalid {
+                    found.push(format!("{name}:{}: «{text}» inválido", row + 1));
+                }
+                end = s.cols.end;
+            }
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
 }
