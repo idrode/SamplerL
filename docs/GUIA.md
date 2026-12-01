@@ -1981,10 +1981,11 @@ paleta de 256.
 | `ajuste_pausa_ms` | la pausa sin eventos, en ms, que termina un gesto (de 100 a 3000): todo el gesto es un paso de deshacer | `400` |
 | `ajuste_aceleracion` | más deprisa, más cambio: con los pasos de la rueda muy seguidos, cada uno cuenta por dos o por cuatro (`true`/`false`) | `false` |
 | `sintaxis` | colorear el código según la paleta (`true`/`false`); con `NO_COLOR` o en ASCII, nunca | `true` |
-| `paleta` | la paleta de colores de sintaxis: `"oscura"`, `"clara"` o `"contraste"`; los colores sueltos, en `[colores.sintaxis]` | `"oscura"` |
+| `paleta` | la paleta de colores de sintaxis: `"oscura"`, `"clara"`, `"contraste"`, `"catppuccin-latte"` o `"catppuccin-frappe"` (Ver › Editor › «Paleta del editor: la siguiente» la cambia en la sesión); los colores sueltos, en `[colores.sintaxis]` | `"oscura"` |
 | `sintaxis_colores` | cuántos colores tiene la terminal para la sintaxis: `"auto"` (truecolor si `COLORTERM` lo dice; 16 con un `TERM` de consola como `linux`; si no, 256), `"truecolor"`, `"256"` o `"16"` | `"auto"` |
 | `sintaxis_negrita` | palabras clave en negrita (y, con 16 colores, también las funciones de la API) (`true`/`false`) | `true` |
 | `sintaxis_cursiva` | comentarios en cursiva (`true`/`false`; algunas terminales no la dibujan bien) | `true` |
+| `fondo` | el fondo del editor con las paletas que traen el suyo (`clara`, `contraste`, `catppuccin-latte`, `catppuccin-frappe`): `"paleta"` lo pinta en todo el editor (margen y líneas vacías incluidos) o `"terminal"` deja el de la terminal. Con `catppuccin-latte` (o `clara`) hace falta el de la paleta: sus colores no se leen sobre una terminal oscura, y con `"terminal"` se avisa | `"paleta"` |
 
 | En `[resaltado]` | Para | Por defecto |
 | --- | --- | --- |
@@ -2760,6 +2761,42 @@ nota = 213
 Fondo de `oscura`: el de la terminal.
 Fondo de `clara`: `#fafafa`.
 Fondo de `contraste`: `#000000`.
+
+Las de **Catppuccin** (colores oficiales, con su nombre; el contraste, sobre su `base` en truecolor, y con ⚠ si no llega a 4,5:1):
+
+| Clase | `catppuccin-latte` | `catppuccin-frappe` |
+| --- | --- | --- |
+| `palabra_clave` | mauve `#8839ef` 4,79:1 (negrita) | mauve `#ca9ee6` 5,60:1 (negrita) |
+| `constante` | peach `#fe640b` 2,64:1 ⚠ | peach `#ef9f76` 5,80:1 |
+| `comentario` | subtext1 `#5c5f77` 5,53:1 (cursiva) | overlay2 `#949cbb` 4,53:1 (cursiva) |
+| `cadena` | green `#40a02b` 2,96:1 ⚠ | green `#a6d189` 7,10:1 |
+| `numero` | peach `#fe640b` 2,64:1 ⚠ | peach `#ef9f76` 5,80:1 |
+| `operador` | sky `#04a5e5` 2,47:1 ⚠ | sky `#99d1db` 7,33:1 |
+| `separador` | sky `#04a5e5` 2,47:1 ⚠ | sky `#99d1db` 7,33:1 |
+| `delimitador` | overlay2 `#7c7f93` 3,49:1 ⚠ | overlay2 `#949cbb` 4,53:1 |
+| `funcion_api` | blue `#1e66f5` 4,34:1 ⚠ | blue `#8caaee` 5,34:1 |
+| `funcion` | text `#4c4f69` 7,06:1 | text `#c6d0f5` 8,06:1 |
+| `biblioteca` | pink `#ea76cb` 2,34:1 ⚠ | pink `#f4b8e4` 7,52:1 |
+| `parametro` | lavender `#7287fd` 2,81:1 ⚠ | lavender `#babbf1` 6,72:1 |
+| `clave` | flamingo `#dd7878` 2,64:1 ⚠ | flamingo `#eebebe` 7,47:1 |
+| `definicion` | maroon `#e64553` 3,48:1 ⚠ | maroon `#ea999c` 5,59:1 |
+| `variable` | el del texto (`text`) | el del texto (`text`) |
+| `nota` | yellow `#df8e1d` 2,31:1 ⚠ | yellow `#e5c890` 7,62:1 |
+| `silencio` | overlay1 `#8c8fa1` 2,83:1 ⚠ | overlay1 `#838ba7` 3,65:1 ⚠ |
+| `acento` | red `#d20f39` 4,80:1 | red `#e78284` 4,65:1 |
+| `legato` | teal `#179299` 3,31:1 ⚠ | teal `#81c8be` 6,41:1 |
+| `corte` | pink `#ea76cb` 2,34:1 ⚠ | pink `#f4b8e4` 7,52:1 |
+| `efecto_paso` | sapphire `#209fb5` 2,78:1 ⚠ | sapphire `#85c1dc` 6,25:1 |
+| `modificador` | flamingo `#dd7878` 2,64:1 ⚠ | flamingo `#eebebe` 7,47:1 |
+| `invalido` | red `#d20f39` 4,80:1 (subrayado) | red `#e78284` 4,65:1 (subrayado) |
+| números de línea | overlay2 `#7c7f93` | overlay1 `#838ba7` |
+| número de la línea actual | lavender `#7287fd` | lavender `#babbf1` |
+| fondo de la línea actual | surface0 `#ccd0da` | surface0 `#414559` |
+| cursor | rosewater `#dc8a78` | rosewater `#f2d5cf` |
+| fondo de la selección | surface2 `#acb0be` | surface2 `#626880` |
+| fondo de la búsqueda | yellow `#df8e1d` | yellow `#e5c890` |
+| avisos / pistas del linter | yellow `#df8e1d` | yellow `#e5c890` |
+| fondo del editor | base `#eff1f5` | base `#303446` |
 
 <!-- sintaxis:fin -->
 

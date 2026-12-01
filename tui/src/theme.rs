@@ -356,7 +356,7 @@ pub fn dimmed(color: Color, truecolor: bool) -> Color {
 
 /// El RGB de un color: los de la paleta de 256 (los 16 básicos con los
 /// valores de xterm) y los `#rrggbb`; `None` para el de la terminal.
-fn rgb(color: Color) -> Option<(u8, u8, u8)> {
+pub fn rgb(color: Color) -> Option<(u8, u8, u8)> {
     const BASIC: [(u8, u8, u8); 16] = [
         (0, 0, 0),
         (205, 0, 0),

@@ -839,6 +839,18 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
     }
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    // El fondo y el texto de la paleta de sintaxis (la clara, la de
+    // contraste y las de Catppuccin los pintan; la oscura deja los de la
+    // terminal): en todo el interior del editor, también el margen, las
+    // líneas vacías y las de los avisos y la ayuda de abajo.
+    let syntax = theme::get().syntax;
+    let syntax_on = syntax.on && !theme::ascii() && app.syntax.broken.is_none();
+    let base = if syntax_on { syntax.base } else { Style::new() };
+    if base.bg.is_some() {
+        frame.buffer_mut().set_style(inner, base);
+    }
+    // Los colores del propio editor de la paleta (Catppuccin).
+    let ui_colors = syntax.ui.filter(|_| syntax_on);
 
     let editor_area = match &view.error {
         Some(error) => {
@@ -886,7 +898,7 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
         Some(problem) if editor_area.height > 3 => {
             let [editor, line] =
                 Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(editor_area);
-            let (mark, color) = problem_mark(problem.severity);
+            let (mark, color) = editor_problem_mark(problem.severity, ui_colors.as_ref());
             frame.render_widget(
                 Line::from(vec![
                     Span::from(format!("{mark} {}: ", problem.severity.label())).fg(color),
@@ -940,17 +952,29 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
         }
         None => editor_area,
     };
-    app.editor.set_line_number_style(Style::new().fg(dim()));
-    app.editor
-        .set_cursor_line_style(Style::new().add_modifier(Modifier::UNDERLINED));
-    app.editor
-        .set_search_style(Style::new().fg(Color::Black).bg(warning_color()));
-    // El fondo y el texto de la paleta de sintaxis (la clara y la de
-    // contraste los pintan; la oscura deja los de la terminal).
-    let syntax = theme::get().syntax;
-    let syntax_on = syntax.on && !theme::ascii() && app.syntax.broken.is_none();
-    app.editor
-        .set_style(if syntax_on { syntax.base } else { Style::new() });
+    // Los estilos del widget: los de la paleta, si los trae, o los de
+    // siempre (se ponen en cada cuadro: la paleta cambia en caliente).
+    match &ui_colors {
+        Some(u) => {
+            app.editor.set_line_number_style(u.line_number);
+            app.editor.set_cursor_line_style(u.current_line);
+            app.editor.set_search_style(u.search);
+            app.editor.set_selection_style(u.selection);
+            app.editor.set_cursor_style(u.cursor);
+        }
+        None => {
+            app.editor.set_line_number_style(Style::new().fg(dim()));
+            app.editor
+                .set_cursor_line_style(Style::new().add_modifier(Modifier::UNDERLINED));
+            app.editor
+                .set_search_style(Style::new().fg(Color::Black).bg(warning_color()));
+            app.editor
+                .set_selection_style(Style::new().bg(Color::LightBlue));
+            app.editor
+                .set_cursor_style(Style::new().add_modifier(Modifier::REVERSED));
+        }
+    }
+    app.editor.set_style(base);
     // Con la vista libre de la rueda y las barras; dónde quedó el texto es
     // lo que necesita el ratón para saber qué se pulsa.
     let editor_area = app.render_editor(frame, editor_area);
@@ -968,6 +992,51 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
         tab: app.editor.tab_length(),
     };
     let visible = text_view.top..text_view.top + editor_area.height as usize;
+    // Lo que el widget deja sin fondo (el margen de los números), con el
+    // de la paleta: sin agujeros del fondo de la terminal.
+    if let Some(bg) = base.bg {
+        let buf = frame.buffer_mut();
+        for y in editor_area.y..editor_area.bottom() {
+            for x in editor_area.x..editor_area.right() {
+                let cell = &mut buf[(x, y)];
+                if cell.bg == Color::Reset && !cell.modifier.contains(Modifier::REVERSED) {
+                    cell.set_bg(bg);
+                }
+            }
+        }
+    }
+    // La línea actual de la paleta: su fondo en la fila entera (el widget
+    // solo lo pone bajo el texto), donde no hay otra capa con fondo (la
+    // selección, la búsqueda, el cursor), y el número de la línea en su
+    // color. Debajo de todo lo demás, salvo el color de sintaxis (que no
+    // toca el fondo).
+    if let Some(u) = &ui_colors {
+        let row = app.editor.cursor().0;
+        if let Some(y) = row
+            .checked_sub(text_view.top)
+            .filter(|r| *r < editor_area.height as usize)
+        {
+            let y = editor_area.y + y as u16;
+            let numbers_end = text_x.min(editor_area.right());
+            let buf = frame.buffer_mut();
+            for x in editor_area.x..editor_area.right() {
+                let cell = &mut buf[(x, y)];
+                if cell.modifier.contains(Modifier::REVERSED) {
+                    continue;
+                }
+                if let Some(bg) = u.current_line.bg
+                    && Some(cell.bg) == base.bg
+                {
+                    cell.set_bg(bg);
+                }
+                if x < numbers_end
+                    && let Some(fg) = u.line_number_current.fg
+                {
+                    cell.set_fg(fg);
+                }
+            }
+        }
+    }
     let mut above = crate::syntax::Above {
         selection: app.editor.selection_range(),
         selection_bg: app.editor.selection_style().bg,
@@ -1018,10 +1087,11 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
             if row >= rows {
                 break;
             }
-            let (n, style) = if row == cursor_row {
-                (row + 1, Style::new().fg(accent()))
-            } else {
-                (row.abs_diff(cursor_row), Style::new().fg(dim()))
+            let (n, style) = match &ui_colors {
+                Some(u) if row == cursor_row => (row + 1, u.line_number_current),
+                Some(u) => (row.abs_diff(cursor_row), u.line_number),
+                None if row == cursor_row => (row + 1, Style::new().fg(accent())),
+                None => (row.abs_diff(cursor_row), Style::new().fg(dim())),
             };
             frame.buffer_mut().set_string(
                 editor_area.x + 1,
@@ -1081,7 +1151,7 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
     // gravedad: el más grave, encima) y marcarlo en el margen.
     let mut marks: Vec<(usize, script::lint::Severity)> = Vec::new();
     for p in view.problems.iter().rev() {
-        let (_, color) = problem_mark(p.severity);
+        let (_, color) = editor_problem_mark(p.severity, ui_colors.as_ref());
         let mut style = Style::new()
             .underline_color(color)
             .add_modifier(Modifier::UNDERLINED);
@@ -1103,7 +1173,7 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
             else {
                 continue;
             };
-            let (mark, color) = problem_mark(severity);
+            let (mark, color) = editor_problem_mark(severity, ui_colors.as_ref());
             frame.buffer_mut().set_string(
                 editor_area.x,
                 editor_area.y + y as u16,
@@ -1213,6 +1283,23 @@ fn indent_unit(lines: &[String]) -> usize {
         .clamp(2, 8)
 }
 
+/// [`problem_mark`] en el editor: con una paleta que trae los colores del
+/// linter (error, aviso y pista), los suyos.
+fn editor_problem_mark(
+    severity: script::lint::Severity,
+    ui: Option<&crate::syntax::EditorStyles>,
+) -> (&'static str, Color) {
+    use script::lint::Severity;
+    let (mark, color) = problem_mark(severity);
+    let color = match (ui, severity) {
+        (Some(u), Severity::Error) => u.error,
+        (Some(u), Severity::Warning) => u.warning,
+        (Some(u), Severity::Hint) => u.hint,
+        (None, _) => color,
+    };
+    (mark, color)
+}
+
 /// La marca del margen y el color de cada gravedad (en ASCII, una letra).
 pub fn problem_mark(severity: script::lint::Severity) -> (&'static str, Color) {
     use script::lint::Severity;
@@ -1234,7 +1321,15 @@ pub fn highlight_style(h: &crate::highlight::Highlight) -> Style {
     use theme::HighlightMode;
     let theme = theme::get();
     let full = theme.highlight[h.color % theme::HIGHLIGHT_COLORS];
-    let dim = theme.highlight_dim[h.color % theme::HIGHLIGHT_COLORS];
+    // Sobre el fondo de una paleta con colores del editor, el apagado es el
+    // color de la pista mezclado con ese fondo (en Latte, oscurecerlo
+    // dejaría una mancha oscura sobre el claro).
+    let palette_dim = if theme.syntax.on && !theme::ascii() {
+        theme.syntax.live_dim(full)
+    } else {
+        None
+    };
+    let dim = palette_dim.unwrap_or(theme.highlight_dim[h.color % theme::HIGHLIGHT_COLORS]);
     let bold = if h.selected {
         Modifier::BOLD
     } else {

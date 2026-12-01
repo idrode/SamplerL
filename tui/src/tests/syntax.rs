@@ -292,3 +292,237 @@ fn the_editor_window_paints_the_same_as_the_main_one() {
     assert!(in_window[0].iter().any(|(c, _)| *c == Color::Indexed(81)));
     theme::set(crate::theme::Theme::default());
 }
+
+// --- Catppuccin: fondo, capas y profundidades ---
+
+const CTP_SONG: &str = "-- un comentario\nbpm(120)\nlocal amen = sample(\"break.wav\"):slice(2)\ntrack(\"d\", amen):steps(\"1 . 2 .  1 . 2 .  1 . 2 .  1 . 2 .\"):gain(0.8)\n\n\n";
+
+fn ctp(name: &str) -> SyntaxConfig {
+    SyntaxConfig {
+        palette: crate::syntax::palette(name).unwrap(),
+        ..SyntaxConfig::default()
+    }
+}
+
+/// El interior del panel del editor: del borde izquierdo al derecho de
+/// la fila de `needle` y hasta el borde de abajo.
+fn editor_inner(buffer: &Buffer, needle: &str) -> ratatui::layout::Rect {
+    let (x, y) = find(buffer, needle).unwrap();
+    let left = (0..x)
+        .rev()
+        .find(|&x| buffer[(x, y)].symbol() == "│")
+        .unwrap()
+        + 1;
+    let right = (x..buffer.area.width)
+        .find(|&x| buffer[(x, y)].symbol() == "│")
+        .unwrap();
+    // (Por la derecha: a la izquierda del borde de arriba va el título.)
+    let top = (0..y)
+        .rev()
+        .find(|&y| buffer[(right - 1, y)].symbol() == "─")
+        .unwrap()
+        + 1;
+    let bottom = (y..buffer.area.height)
+        .find(|&y| buffer[(left, y)].symbol() == "─")
+        .unwrap();
+    ratatui::layout::Rect::new(left, top, right - left, bottom - top)
+}
+
+#[test]
+fn catppuccin_paints_its_background_everywhere_in_the_editor() {
+    use crate::syntax::catppuccin;
+    for (name, flavor) in [
+        ("catppuccin-latte", catppuccin::LATTE),
+        ("catppuccin-frappe", catppuccin::FRAPPE),
+    ] {
+        let rgb = |c: u32| {
+            let (r, g, b) = catppuccin::rgb(c);
+            Color::Rgb(r, g, b)
+        };
+        with_syntax(&ctp(name), Depth::TrueColor);
+        let (_, mut app, _engine) = open("syntax_ctp_bg", Some(CTP_SONG));
+        // El cursor en la primera línea (la del comentario).
+        app.editor.move_cursor(ratatui_textarea::CursorMove::Top);
+        let buffer = draw(&mut app, 120, 40);
+        let inner = editor_inner(&buffer, "bpm(120)");
+        let (_, cursor_y) = find(&buffer, "-- un comentario").unwrap();
+        // Sin agujeros: cada celda del interior, también el margen de los
+        // números y las líneas vacías, tiene el fondo de la paleta (la
+        // línea del cursor, `surface0`; el cursor, invertido).
+        for y in inner.y..inner.bottom() {
+            for x in inner.x..inner.right() {
+                let cell = &buffer[(x, y)];
+                if cell.modifier.contains(Modifier::REVERSED) {
+                    assert_eq!(cell.fg, rgb(flavor.rosewater), "{name}: cursor");
+                    continue;
+                }
+                let want = if y == cursor_y {
+                    flavor.surface0
+                } else {
+                    flavor.base
+                };
+                assert_eq!(cell.bg, rgb(want), "{name}: ({x}, {y})\n{}", text(&buffer));
+            }
+        }
+        // Clases con sus colores oficiales.
+        let (x, y) = find(&buffer, "bpm(120)").unwrap();
+        assert_eq!(buffer[(x, y)].fg, rgb(flavor.blue), "{name}: API");
+        assert_eq!(buffer[(x + 4, y)].fg, rgb(flavor.peach), "{name}: número");
+        let local = cell(&buffer, "local amen", 0);
+        assert_eq!(local.fg, rgb(flavor.mauve), "{name}: palabra clave");
+        assert!(local.modifier.contains(Modifier::BOLD));
+        let comment = cell(&buffer, "-- un comentario", 3);
+        assert!(comment.modifier.contains(Modifier::ITALIC));
+        // Números de línea en su color (la de la línea 2, no la actual).
+        let (_, y2) = find(&buffer, "bpm(120)").unwrap();
+        let numbers: Vec<Color> = (inner.x..x)
+            .filter(|&nx| buffer[(nx, y2)].symbol().trim() != "")
+            .map(|nx| buffer[(nx, y2)].fg)
+            .collect();
+        assert!(!numbers.is_empty(), "{name}");
+        let want = if name.ends_with("latte") {
+            flavor.overlay2
+        } else {
+            flavor.overlay1
+        };
+        assert!(
+            numbers.iter().all(|c| *c == rgb(want)),
+            "{name}: {numbers:?}"
+        );
+    }
+    theme::set(crate::theme::Theme::default());
+}
+
+#[test]
+fn catppuccin_in_every_depth_and_ascii() {
+    for name in ["catppuccin-latte", "catppuccin-frappe"] {
+        for depth in [Depth::TrueColor, Depth::Colors256, Depth::Colors16] {
+            let syntax = with_syntax(&ctp(name), depth);
+            let (_, mut app, _engine) = open("syntax_ctp_depth", Some(CTP_SONG));
+            app.editor.move_cursor(ratatui_textarea::CursorMove::Top);
+            let buffer = draw(&mut app, 120, 40);
+            let inner = editor_inner(&buffer, "bpm(120)");
+            let bg = syntax.base.bg.unwrap();
+            // El tipo de color de cada profundidad.
+            match depth {
+                Depth::TrueColor => assert!(matches!(bg, Color::Rgb(..))),
+                Depth::Colors256 => assert!(matches!(bg, Color::Indexed(_))),
+                Depth::Colors16 => {
+                    assert!(!matches!(bg, Color::Rgb(..) | Color::Indexed(_)))
+                }
+            }
+            // Tras el final de una línea y en una vacía de abajo (no la del
+            // cursor), con el fondo de la paleta.
+            let (x, y) = find(&buffer, "bpm(120)").unwrap();
+            assert_eq!(buffer[(inner.right() - 1, y)].bg, bg, "{name} {depth:?}");
+            assert_eq!(
+                buffer[(inner.right() - 1, inner.bottom() - 1)].bg,
+                bg,
+                "{name} {depth:?}"
+            );
+            assert_eq!(buffer[(x, y)].fg, syntax.style(Class::Api).fg.unwrap());
+        }
+        // ASCII: ni colores de sintaxis ni fondo.
+        with_syntax(&ctp(name), Depth::TrueColor);
+        theme::set_ascii(true);
+        let (_, mut app, _engine) = open("syntax_ctp_ascii", Some(CTP_SONG));
+        let buffer = draw(&mut app, 120, 40);
+        theme::set_ascii(false);
+        let (x, y) = find(&buffer, "bpm(120)").unwrap();
+        assert_eq!(buffer[(x, y)].fg, Color::Reset);
+        assert_eq!(buffer[(x + 12, y)].bg, Color::Reset);
+    }
+    theme::set(crate::theme::Theme::default());
+}
+
+#[test]
+fn catppuccin_live_highlight_stands_apart_from_the_selection() {
+    use crate::highlight::Highlight;
+    for name in ["catppuccin-latte", "catppuccin-frappe"] {
+        let syntax = with_syntax(&ctp(name), Depth::TrueColor);
+        let ui = syntax.ui.unwrap();
+        let selection = ui.selection.bg.unwrap();
+        let base = syntax.base.bg.unwrap();
+        for selected in [true, false] {
+            for color in 0..crate::theme::HIGHLIGHT_COLORS {
+                let style = ui::highlight_style(&Highlight {
+                    row: 0,
+                    cols: 0..1,
+                    color,
+                    selected,
+                });
+                let bg = style.bg.unwrap();
+                assert_ne!(bg, selection, "{name} {color} {selected}");
+                assert_ne!(bg, base, "{name} {color} {selected}");
+                // Se distingue a la vista del fondo y de la selección.
+                let apart = |a: Color, b: Color| {
+                    crate::theme::contrast(a, b).unwrap() >= 1.1 || {
+                        let (a, b) = (crate::theme::rgb(a).unwrap(), crate::theme::rgb(b).unwrap());
+                        (a.0 as i32 - b.0 as i32).abs()
+                            + (a.1 as i32 - b.1 as i32).abs()
+                            + (a.2 as i32 - b.2 as i32).abs()
+                            >= 60
+                    }
+                };
+                assert!(apart(bg, selection), "{name} {color} {selected}");
+                assert!(apart(bg, base), "{name} {color} {selected}");
+            }
+        }
+        // Sobre Latte, el fondo apagado es claro (mezclado con `base`), no
+        // una mancha oscura.
+        if name.ends_with("latte") {
+            let dim = ui::highlight_style(&Highlight {
+                row: 0,
+                cols: 0..1,
+                color: 0,
+                selected: false,
+            })
+            .bg
+            .unwrap();
+            assert!(crate::theme::luminance(dim).unwrap() > 0.3, "{dim:?}");
+        }
+    }
+    // Con la oscura, el apagado de siempre.
+    with_syntax(&SyntaxConfig::default(), Depth::Colors256);
+    let style = ui::highlight_style(&Highlight {
+        row: 0,
+        cols: 0..1,
+        color: 0,
+        selected: false,
+    });
+    assert_eq!(
+        style.bg,
+        Some(crate::theme::Theme::default().highlight_dim[0])
+    );
+    theme::set(crate::theme::Theme::default());
+}
+
+#[test]
+fn catppuccin_selection_and_search_use_the_palette() {
+    use crate::syntax::catppuccin;
+    let flavor = catppuccin::FRAPPE;
+    let rgb = |c: u32| {
+        let (r, g, b) = catppuccin::rgb(c);
+        Color::Rgb(r, g, b)
+    };
+    with_syntax(&ctp("catppuccin-frappe"), Depth::TrueColor);
+    let (_, mut app, _engine) = open("syntax_ctp_select", Some(CTP_SONG));
+    app.editor
+        .move_cursor(ratatui_textarea::CursorMove::Jump(1, 0));
+    app.editor.start_selection();
+    app.editor
+        .move_cursor(ratatui_textarea::CursorMove::Jump(1, 3));
+    let buffer = draw(&mut app, 120, 40);
+    let (x, y) = find(&buffer, "bpm(120)").unwrap();
+    assert_eq!(buffer[(x, y)].bg, rgb(flavor.surface2));
+    // La API (blue) no llega a 3:1 sobre `surface2`: el texto vuelve al de
+    // la paleta (la regla de siempre de la selección).
+    assert_eq!(buffer[(x, y)].fg, rgb(flavor.text));
+    app.editor.cancel_selection();
+    app.editor.set_search_pattern("amen").unwrap();
+    let buffer = draw(&mut app, 120, 40);
+    let found = cell(&buffer, "amen =", 0);
+    assert_eq!(found.bg, rgb(flavor.yellow));
+    assert_eq!(found.fg, rgb(flavor.crust));
+    theme::set(crate::theme::Theme::default());
+}

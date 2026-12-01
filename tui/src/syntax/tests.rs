@@ -17,16 +17,35 @@ fn every_palette_color_reads_on_its_background() {
             colors.push(("texto".into(), text));
         }
         for (name, rgb) in colors {
+            // Las excepciones documentadas, con su mínimo.
+            let min = Class::ALL
+                .iter()
+                .find(|c| c.key() == name)
+                .and_then(|class| palette.exceptions.iter().find(|(c, _)| c == class))
+                .map_or(palette.min_contrast, |(_, min)| *min);
             // En truecolor y en 256 colores (degradado).
             for c in [color(rgb), theme::downgrade(color(rgb))] {
                 let ratio = theme::contrast(c, bg).unwrap();
                 assert!(
-                    ratio >= palette.min_contrast,
-                    "{}: {name} {c:?} tiene {ratio:.2}:1 (mínimo {})",
+                    ratio >= min,
+                    "{}: {name} {c:?} tiene {ratio:.2}:1 (mínimo {min})",
                     palette.name,
-                    palette.min_contrast
                 );
             }
+        }
+        // Una excepción lo es de verdad (en truecolor o en 256 no llega) y
+        // nunca baja de 2:1.
+        for (class, min) in palette.exceptions {
+            let rgb = color(palette.colors[class.index()].rgb.unwrap());
+            let ratio = theme::contrast(rgb, bg)
+                .unwrap()
+                .min(theme::contrast(theme::downgrade(rgb), bg).unwrap());
+            assert!(
+                ratio < palette.min_contrast,
+                "{}: {class:?} {ratio:.2}",
+                palette.name
+            );
+            assert!(*min >= 2.0, "{}: {class:?}", palette.name);
         }
         // El fondo que pinta es aquel contra el que se mide.
         if let Some(background) = palette.background {
@@ -211,6 +230,251 @@ fn config_picks_the_palette_and_loose_colors() {
         config.theme.syntax.style(Class::Api).fg,
         Some(Color::LightCyan)
     );
+}
+
+/// Las clases de código que tienen que llegar a 4,5:1 si la paleta puede
+/// (las excepciones de Latte, documentadas, aparte).
+const CODE: [Class; 9] = [
+    Class::Keyword,
+    Class::String,
+    Class::Number,
+    Class::Api,
+    Class::Function,
+    Class::Param,
+    Class::Note,
+    Class::Invalid,
+    Class::Comment,
+];
+
+/// La tabla de la especificación de Catppuccin, copiada aparte: los hex de
+/// las paletas tienen que ser estos.
+const CATPPUCCIN_TABLE: [(&str, u32, u32); 26] = [
+    ("rosewater", 0xdc8a78, 0xf2d5cf),
+    ("flamingo", 0xdd7878, 0xeebebe),
+    ("pink", 0xea76cb, 0xf4b8e4),
+    ("mauve", 0x8839ef, 0xca9ee6),
+    ("red", 0xd20f39, 0xe78284),
+    ("maroon", 0xe64553, 0xea999c),
+    ("peach", 0xfe640b, 0xef9f76),
+    ("yellow", 0xdf8e1d, 0xe5c890),
+    ("green", 0x40a02b, 0xa6d189),
+    ("teal", 0x179299, 0x81c8be),
+    ("sky", 0x04a5e5, 0x99d1db),
+    ("sapphire", 0x209fb5, 0x85c1dc),
+    ("blue", 0x1e66f5, 0x8caaee),
+    ("lavender", 0x7287fd, 0xbabbf1),
+    ("text", 0x4c4f69, 0xc6d0f5),
+    ("subtext1", 0x5c5f77, 0xb5bfe2),
+    ("subtext0", 0x6c6f85, 0xa5adce),
+    ("overlay2", 0x7c7f93, 0x949cbb),
+    ("overlay1", 0x8c8fa1, 0x838ba7),
+    ("overlay0", 0x9ca0b0, 0x737994),
+    ("surface2", 0xacb0be, 0x626880),
+    ("surface1", 0xbcc0cc, 0x51576d),
+    ("surface0", 0xccd0da, 0x414559),
+    ("base", 0xeff1f5, 0x303446),
+    ("mantle", 0xe6e9ef, 0x292c3c),
+    ("crust", 0xdce0e8, 0x232634),
+];
+
+fn catppuccin_palettes() -> [(&'static Palette, &'static catppuccin::Flavor); 2] {
+    [
+        (palette("catppuccin-latte").unwrap(), &catppuccin::LATTE),
+        (palette("catppuccin-frappe").unwrap(), &catppuccin::FRAPPE),
+    ]
+}
+
+fn hex(rgb: (u8, u8, u8)) -> u32 {
+    (rgb.0 as u32) << 16 | (rgb.1 as u32) << 8 | rgb.2 as u32
+}
+
+#[test]
+fn the_catppuccin_colors_are_the_official_ones() {
+    let latte = catppuccin::LATTE.named();
+    let frappe = catppuccin::FRAPPE.named();
+    for (i, (name, l, f)) in CATPPUCCIN_TABLE.iter().enumerate() {
+        assert_eq!(latte[i], (*name, *l));
+        assert_eq!(frappe[i], (*name, *f));
+    }
+    // Cada color de las dos paletas (clases, fondo, texto y editor) es uno
+    // oficial de su sabor: no hay hex inventados.
+    for (p, flavor) in catppuccin_palettes() {
+        assert_eq!(hex(p.background.unwrap()), flavor.base);
+        assert_eq!(p.reference, p.background.unwrap());
+        assert_eq!(hex(p.text.unwrap()), flavor.text);
+        let e = p.editor.unwrap();
+        let editor = [
+            e.line_number,
+            e.line_number_current,
+            e.current_line,
+            e.cursor,
+            e.cursor_text,
+            e.selection,
+            e.search,
+            e.search_text,
+            e.error,
+            e.warning,
+            e.hint,
+        ];
+        for paint in p.colors.iter().chain(&editor) {
+            if let Some(rgb) = paint.rgb {
+                assert!(
+                    flavor.name_of(hex(rgb)).is_some(),
+                    "{}: {rgb:?} no es de Catppuccin",
+                    p.name
+                );
+            }
+        }
+        // La asignación pedida.
+        let name = |class: Class| flavor.name_of(hex(p.colors[class.index()].rgb.unwrap()));
+        assert_eq!(name(Class::Keyword), Some("mauve"));
+        assert_eq!(name(Class::Constant), Some("peach"));
+        assert_eq!(name(Class::String), Some("green"));
+        assert_eq!(name(Class::Number), Some("peach"));
+        assert_eq!(name(Class::Operator), Some("sky"));
+        assert_eq!(name(Class::Bracket), Some("overlay2"));
+        assert_eq!(name(Class::Api), Some("blue"));
+        assert_eq!(name(Class::Function), Some("text"));
+        assert_eq!(name(Class::Param), Some("lavender"));
+        assert_eq!(name(Class::Note), Some("yellow"));
+        assert_eq!(name(Class::Rest), Some("overlay1"));
+        assert_eq!(name(Class::Accent), Some("red"));
+        assert_eq!(name(Class::Legato), Some("teal"));
+        assert_eq!(name(Class::StepFx), Some("sapphire"));
+        assert_eq!(name(Class::Invalid), Some("red"));
+        assert_eq!(
+            flavor.name_of(hex(e.cursor.rgb.unwrap())),
+            Some("rosewater")
+        );
+        assert_eq!(
+            flavor.name_of(hex(e.selection.rgb.unwrap())),
+            Some("surface2")
+        );
+        assert_eq!(
+            flavor.name_of(hex(e.current_line.rgb.unwrap())),
+            Some("surface0")
+        );
+        // Todas las clases tienen color (menos las variables, el texto) y
+        // equivalente de 16 colores.
+        for (i, paint) in p.colors.iter().enumerate() {
+            if Class::ALL[i] == Class::Variable {
+                assert_eq!(paint.rgb, None);
+            } else {
+                assert!(
+                    paint.rgb.is_some() && paint.ansi.is_some(),
+                    "{:?}",
+                    Class::ALL[i]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn catppuccin_comments_and_line_numbers_follow_the_contrast_rule() {
+    for (p, flavor) in catppuccin_palettes() {
+        let bg = color(p.reference);
+        let ratio = |rgb: u32| theme::contrast(color(catppuccin::rgb(rgb)), bg).unwrap();
+        let official: Vec<(&str, u32)> = flavor.named().to_vec();
+        // Comentarios: `overlay2` si llega a 4,5:1; si no, el oficial más
+        // cercano en luminancia que llegue, de los neutros (los de texto y
+        // superposición: un comentario no va en un color de acento; y
+        // alguno llega: `text`).
+        let comment = hex(p.colors[Class::Comment.index()].rgb.unwrap());
+        if ratio(flavor.overlay2) >= 4.5 {
+            assert_eq!(comment, flavor.overlay2, "{}", p.name);
+        } else {
+            let target = theme::luminance(color(catppuccin::rgb(flavor.overlay2))).unwrap();
+            let neutral = [
+                "text", "subtext1", "subtext0", "overlay2", "overlay1", "overlay0",
+            ];
+            let nearest = official
+                .iter()
+                .filter(|(n, c)| neutral.contains(n) && ratio(*c) >= 4.5)
+                .min_by(|a, b| {
+                    let d = |c: u32| {
+                        (theme::luminance(color(catppuccin::rgb(c))).unwrap() - target).abs()
+                    };
+                    d(a.1).total_cmp(&d(b.1))
+                })
+                .unwrap();
+            assert_eq!(comment, nearest.1, "{}: {}", p.name, nearest.0);
+        }
+        assert!(ratio(comment) >= 4.5, "{}", p.name);
+        // Números de línea: `overlay1` si llega a 3:1; si no, `overlay2`;
+        // y nunca menos de 3:1.
+        let numbers = hex(p.editor.unwrap().line_number.rgb.unwrap());
+        let expected = if ratio(flavor.overlay1) >= 3.0 {
+            flavor.overlay1
+        } else {
+            flavor.overlay2
+        };
+        assert_eq!(numbers, expected, "{}", p.name);
+        assert!(ratio(numbers) >= 3.0, "{}", p.name);
+    }
+}
+
+#[test]
+fn catppuccin_code_classes_reach_4_5_or_are_documented() {
+    for (p, _) in catppuccin_palettes() {
+        let bg = color(p.reference);
+        for class in CODE {
+            let rgb = p.colors[class.index()].rgb.unwrap();
+            let ratio = theme::contrast(color(rgb), bg).unwrap();
+            let documented = p.exceptions.iter().any(|(c, _)| *c == class);
+            assert!(
+                ratio >= 4.5 || documented,
+                "{}: {class:?} {ratio:.2}:1 sin documentar",
+                p.name
+            );
+        }
+    }
+    // Frappé llega en todas las de código.
+    let frappe = palette("catppuccin-frappe").unwrap();
+    assert!(
+        CODE.iter()
+            .all(|c| !frappe.exceptions.iter().any(|(e, _)| e == c))
+    );
+}
+
+/// Los contrastes medidos de cada clase de las dos paletas de Catppuccin
+/// (para `docs/ESTADO.md` y el informe).
+#[test]
+#[ignore = "solo para ver las cifras: cargo test -p tui contraste_catppuccin -- --ignored --nocapture"]
+fn contraste_catppuccin() {
+    for (p, flavor) in catppuccin_palettes() {
+        let bg = color(p.reference);
+        println!("{}", p.name);
+        for (i, class) in Class::ALL.iter().enumerate() {
+            let Some(rgb) = p.colors[i].rgb else { continue };
+            let c = color(rgb);
+            println!(
+                "  {:14} {:10} {:5.2}  (256: {:5.2})",
+                class.key(),
+                flavor.name_of(hex(rgb)).unwrap_or("?"),
+                theme::contrast(c, bg).unwrap(),
+                theme::contrast(theme::downgrade(c), bg).unwrap()
+            );
+        }
+        let e = p.editor.unwrap();
+        for (name, paint) in [
+            ("numeros", e.line_number),
+            (
+                "texto",
+                Paint {
+                    rgb: p.text,
+                    ansi: None,
+                },
+            ),
+        ] {
+            let c = color(paint.rgb.unwrap());
+            println!(
+                "  {name:14} {:10} {:5.2}",
+                flavor.name_of(hex(paint.rgb.unwrap())).unwrap_or("?"),
+                theme::contrast(c, bg).unwrap()
+            );
+        }
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -534,4 +798,50 @@ fn the_guide_lists_the_syntax_palettes() {
         "docs/GUIA.md no coincide con tui/src/syntax.rs: \
          ACTUALIZAR_GUIA=1 cargo test -p tui the_guide_lists_the_syntax_palettes"
     );
+}
+
+#[test]
+fn the_background_setting_and_the_latte_warning() {
+    use crate::config::Config;
+    // Las dos paletas nuevas, por nombre, con su fondo por defecto.
+    for (name, base) in [
+        ("catppuccin-latte", catppuccin::LATTE.base),
+        ("catppuccin-frappe", catppuccin::FRAPPE.base),
+    ] {
+        let c = Config::parse(
+            &format!("[editor]\npaleta = \"{name}\"\nsintaxis_colores = \"truecolor\"\n"),
+            true,
+            "c",
+        );
+        assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        let (r, g, b) = catppuccin::rgb(base);
+        assert_eq!(c.theme.syntax.base.bg, Some(Color::Rgb(r, g, b)));
+        assert!(c.theme.syntax.ui.is_some());
+    }
+    // `fondo = "terminal"`: sin el fondo; con Latte, además, un aviso.
+    let c = Config::parse(
+        "[editor]\npaleta = \"catppuccin-latte\"\nfondo = \"terminal\"\n",
+        true,
+        "c",
+    );
+    assert_eq!(c.theme.syntax.base.bg, None);
+    assert_eq!(c.warnings.len(), 1, "{:?}", c.warnings);
+    assert!(
+        c.warnings[0].contains("catppuccin-latte"),
+        "{:?}",
+        c.warnings
+    );
+    let c = Config::parse(
+        "[editor]\npaleta = \"catppuccin-frappe\"\nfondo = \"terminal\"\n",
+        true,
+        "c",
+    );
+    assert!(c.warnings.is_empty() && c.theme.syntax.base.bg.is_none());
+    // Un valor que no existe avisa y deja el de por defecto.
+    let c = Config::parse("[editor]\nfondo = \"negro\"\n", true, "c");
+    assert_eq!(c.syntax.fill, Fill::Palette);
+    assert_eq!(c.warnings.len(), 1);
+    // Las demás paletas, como siempre.
+    let c = Config::parse("[editor]\npaleta = \"oscura\"\n", true, "c");
+    assert!(c.theme.syntax.ui.is_none() && c.theme.syntax.base == Style::new());
 }

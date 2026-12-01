@@ -1146,6 +1146,7 @@ const EDITOR_KEY_NAMES: &[&str] = &[
     "sintaxis_colores",
     "sintaxis_negrita",
     "sintaxis_cursiva",
+    "fondo",
 ];
 
 /// Un entero de `value` dentro de `range`.
@@ -1255,7 +1256,7 @@ const EDITOR_KEYS: &[(&str, &str, &str)] = &[
     ),
     (
         "paleta",
-        "la paleta de colores de sintaxis: `\"oscura\"`, `\"clara\"` o `\"contraste\"`; los colores sueltos, en `[colores.sintaxis]`",
+        "la paleta de colores de sintaxis: `\"oscura\"`, `\"clara\"`, `\"contraste\"`, `\"catppuccin-latte\"` o `\"catppuccin-frappe\"` (Ver › Editor › «Paleta del editor: la siguiente» la cambia en la sesión); los colores sueltos, en `[colores.sintaxis]`",
         "`\"oscura\"`",
     ),
     (
@@ -1272,6 +1273,11 @@ const EDITOR_KEYS: &[(&str, &str, &str)] = &[
         "sintaxis_cursiva",
         "comentarios en cursiva (`true`/`false`; algunas terminales no la dibujan bien)",
         "`true`",
+    ),
+    (
+        "fondo",
+        "el fondo del editor con las paletas que traen el suyo (`clara`, `contraste`, `catppuccin-latte`, `catppuccin-frappe`): `\"paleta\"` lo pinta en todo el editor (margen y líneas vacías incluidos) o `\"terminal\"` deja el de la terminal. Con `catppuccin-latte` (o `clara`) hace falta el de la paleta: sus colores no se leen sobre una terminal oscura, y con `\"terminal\"` se avisa",
+        "`\"paleta\"`",
     ),
 ];
 
@@ -1291,6 +1297,11 @@ pub struct Config {
     /// `[editor] paleta`, `sintaxis*` y `[colores.sintaxis]`: el resaltado
     /// de sintaxis (ya resuelto en `theme.syntax`).
     pub syntax: crate::syntax::SyntaxConfig,
+    /// La profundidad de color con que se resolvió la sintaxis y si se
+    /// apagó por `NO_COLOR` (para volver a resolverla al cambiar de
+    /// paleta en la sesión).
+    pub syntax_depth: crate::syntax::Depth,
+    pub syntax_off: bool,
     /// `[resaltado]`: encendido y retardo (los colores y el estilo van en
     /// `theme`).
     pub highlight: HighlightConfig,
@@ -1642,6 +1653,14 @@ impl Config {
                                     .warnings
                                     .push("[editor] sintaxis_negrita: true o false".into()),
                             },
+                            ("fondo", _) => match value.as_str().and_then(|v| {
+                                crate::syntax::Fill::NAMES.iter().find(|(n, _)| *n == v)
+                            }) {
+                                Some((_, fill)) => config.syntax.fill = *fill,
+                                None => config
+                                    .warnings
+                                    .push("[editor] fondo: \"paleta\" o \"terminal\"".into()),
+                            },
                             ("sintaxis_cursiva", _) => match value.as_bool() {
                                 Some(on) => config.syntax.italic = on,
                                 None => config
@@ -1885,6 +1904,9 @@ impl Config {
         // La sintaxis, al final: la paleta y los colores sueltos pueden
         // venir en cualquier orden.
         config.resolve_syntax(truecolor, None, false);
+        if let Some(warning) = config.syntax.warning() {
+            config.warnings.push(warning);
+        }
         config
     }
 
@@ -1897,6 +1919,8 @@ impl Config {
             .syntax
             .depth
             .unwrap_or_else(|| Depth::detect(truecolor, term));
+        self.syntax_depth = depth;
+        self.syntax_off = no_color;
         self.theme.syntax = if no_color {
             SyntaxTheme::off()
         } else {

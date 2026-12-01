@@ -33,6 +33,8 @@ use script::syntax::{self, Class, Span, State};
 
 use crate::theme;
 
+pub mod catppuccin;
+
 /// Clases de token (las de [`script::syntax::Class`]).
 pub const CLASSES: usize = Class::ALL.len();
 
@@ -69,12 +71,60 @@ pub struct Palette {
     pub text: Option<(u8, u8, u8)>,
     /// Contraste mínimo de cada color sobre `reference` (test).
     pub min_contrast: f64,
+    /// Las clases que se quedan por debajo de `min_contrast`, con el
+    /// mínimo que sí cumplen (medido y comprobado en un test; ver
+    /// «Contraste» en `docs/ESTADO.md`).
+    pub exceptions: &'static [(Class, f64)],
+    /// Pensada para un fondo claro: sin su fondo no se lee en una terminal
+    /// oscura (con `[editor] fondo = "terminal"` se avisa).
+    pub light: bool,
     /// Un color por clase, en el orden de [`Class::ALL`].
     pub colors: [Paint; CLASSES],
+    /// Los colores del propio editor (números de línea, línea actual,
+    /// cursor, selección, búsqueda y marcas del linter); `None`: los de
+    /// siempre de la interfaz.
+    pub editor: Option<EditorColors>,
+}
+
+/// Los colores del editor que pone una paleta, además de los de sintaxis.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EditorColors {
+    /// Números de línea y el de la línea del cursor.
+    pub line_number: Paint,
+    pub line_number_current: Paint,
+    /// Fondo de la línea del cursor (la fila entera).
+    pub current_line: Paint,
+    /// El cursor: su fondo y el color del carácter de debajo.
+    pub cursor: Paint,
+    pub cursor_text: Paint,
+    /// Fondo de la selección.
+    pub selection: Paint,
+    /// Resultados de la búsqueda: fondo y texto.
+    pub search: Paint,
+    pub search_text: Paint,
+    /// Marcas y subrayado del linter: error, aviso y pista.
+    pub error: Paint,
+    pub warning: Paint,
+    pub hint: Paint,
+}
+
+/// Dónde se pinta el fondo del editor con una paleta que trae el suyo
+/// (`[editor] fondo`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Fill {
+    /// El de la paleta, en todo el editor (`"paleta"`).
+    #[default]
+    Palette,
+    /// El de la terminal (`"terminal"`).
+    Terminal,
+}
+
+impl Fill {
+    pub const NAMES: [(&str, Fill); 2] = [("paleta", Fill::Palette), ("terminal", Fill::Terminal)];
 }
 
 /// Las paletas incluidas; la primera, por defecto.
-pub const PALETTES: [Palette; 3] = [
+pub const PALETTES: [Palette; 5] = [
     Palette {
         name: "oscura",
         description: "la de siempre: los colores de la paleta de 256 que ya usa la interfaz (el celeste del acento en la API, los del resaltado en vivo en la notación), sobre el fondo oscuro de la terminal",
@@ -82,6 +132,9 @@ pub const PALETTES: [Palette; 3] = [
         background: None,
         text: None,
         min_contrast: 4.5,
+        exceptions: &[],
+        light: false,
+        editor: None,
         colors: [
             rgb_ansi(0xd787ff, Color::LightMagenta), // palabra_clave
             rgb_ansi(0xff875f, Color::LightRed),     // constante
@@ -115,6 +168,9 @@ pub const PALETTES: [Palette; 3] = [
         background: Some((0xfa, 0xfa, 0xfa)),
         text: Some((0x26, 0x26, 0x26)),
         min_contrast: 4.5,
+        exceptions: &[],
+        light: true,
+        editor: None,
         colors: [
             rgb_ansi(0x8700af, Color::Magenta),  // palabra_clave
             rgb_ansi(0xaf0000, Color::Red),      // constante
@@ -148,6 +204,9 @@ pub const PALETTES: [Palette; 3] = [
         background: Some((0, 0, 0)),
         text: Some((0xff, 0xff, 0xff)),
         min_contrast: 7.0,
+        exceptions: &[],
+        light: false,
+        editor: None,
         colors: [
             rgb_ansi(0xffff00, Color::LightYellow),  // palabra_clave
             rgb_ansi(0xff8700, Color::LightRed),     // constante
@@ -174,7 +233,190 @@ pub const PALETTES: [Palette; 3] = [
             rgb_ansi(0xff5f5f, Color::LightRed),     // invalido
         ],
     },
+    catppuccin_palette(
+        "catppuccin-latte",
+        "Catppuccin Latte (clara, de github.com/catppuccin, MIT): los colores oficiales sobre su fondo `base` (#eff1f5), que pinta ella misma",
+        &catppuccin::LATTE,
+        true,
+        LATTE_EXCEPTIONS,
+        LATTE_16,
+    ),
+    catppuccin_palette(
+        "catppuccin-frappe",
+        "Catppuccin Frappé (oscura, de github.com/catppuccin, MIT): los colores oficiales sobre su fondo `base` (#303446), que pinta ella misma",
+        &catppuccin::FRAPPE,
+        false,
+        FRAPPE_EXCEPTIONS,
+        FRAPPE_16,
+    ),
 ];
+
+/// Clases de Latte que no llegan a `min_contrast` (4,5:1) sobre `base`
+/// con su color oficial, y el mínimo que cumplen (medido en truecolor y
+/// en 256; ver «Contraste» en `docs/ESTADO.md`). Los colores de acento de
+/// Latte son claros: solo mauve, red, text y subtext1 llegan a 4,5:1 (y
+/// mauve, degradado a 256, se queda en 3,6).
+const LATTE_EXCEPTIONS: &[(Class, f64)] = &[
+    (Class::Keyword, 3.6),
+    (Class::Constant, 2.6),
+    (Class::String, 2.4),
+    (Class::Number, 2.6),
+    (Class::Operator, 2.2),
+    (Class::Separator, 2.2),
+    (Class::Bracket, 3.1),
+    (Class::Api, 4.3),
+    (Class::Builtin, 2.2),
+    (Class::Param, 2.8),
+    (Class::Key, 2.4),
+    (Class::Definition, 3.2),
+    (Class::Note, 2.3),
+    (Class::Rest, 2.6),
+    (Class::Legato, 3.3),
+    (Class::Slice, 2.2),
+    (Class::StepFx, 2.3),
+    (Class::Modifier, 2.4),
+];
+
+/// Las de Frappé: solo el silencio (`overlay1`, apagado a propósito, como
+/// los números de línea).
+const FRAPPE_EXCEPTIONS: &[(Class, f64)] = &[(Class::Rest, 3.5)];
+
+/// Equivalentes de 16 colores de Latte (sobre el blanco): en el orden de
+/// [`Class::ALL`]; las clases importantes, distintas entre sí.
+const LATTE_16: [Color; CLASSES] = [
+    Color::Magenta,  // palabra_clave
+    Color::LightRed, // constante
+    Color::DarkGray, // comentario
+    Color::Green,    // cadena
+    Color::LightRed, // numero
+    Color::Cyan,     // operador
+    Color::Cyan,     // separador
+    Color::DarkGray, // delimitador
+    Color::Blue,     // funcion_api
+    Color::Black,    // funcion
+    Color::Magenta,  // biblioteca
+    Color::Blue,     // parametro
+    Color::Red,      // clave
+    Color::Red,      // definicion
+    Color::Black,    // variable
+    Color::Cyan,     // nota
+    Color::DarkGray, // silencio
+    Color::Red,      // acento
+    Color::Green,    // legato
+    Color::Magenta,  // corte
+    Color::Blue,     // efecto_paso
+    Color::Red,      // modificador
+    Color::Red,      // invalido
+];
+
+/// Equivalentes de 16 colores de Frappé (sobre el negro).
+const FRAPPE_16: [Color; CLASSES] = [
+    Color::LightMagenta, // palabra_clave
+    Color::LightRed,     // constante
+    Color::DarkGray,     // comentario
+    Color::LightGreen,   // cadena
+    Color::LightRed,     // numero
+    Color::LightCyan,    // operador
+    Color::LightCyan,    // separador
+    Color::Gray,         // delimitador
+    Color::LightBlue,    // funcion_api
+    Color::White,        // funcion
+    Color::Magenta,      // biblioteca
+    Color::LightBlue,    // parametro
+    Color::LightRed,     // clave
+    Color::LightRed,     // definicion
+    Color::White,        // variable
+    Color::Yellow,       // nota
+    Color::DarkGray,     // silencio
+    Color::Red,          // acento
+    Color::Cyan,         // legato
+    Color::LightMagenta, // corte
+    Color::Cyan,         // efecto_paso
+    Color::LightRed,     // modificador
+    Color::LightRed,     // invalido
+];
+
+/// Una paleta de Catppuccin: las clases con los colores oficiales del
+/// sabor (la asignación, en la tabla de la guía) y los del editor. Los
+/// comentarios van en `overlay2`, o en el oficial más cercano que llegue a
+/// 4,5:1 si no llega (`subtext1` en Latte); los números de línea, en
+/// `overlay1`, o en `overlay2` si no llega a 3:1 (Latte).
+const fn catppuccin_palette(
+    name: &'static str,
+    description: &'static str,
+    f: &catppuccin::Flavor,
+    light: bool,
+    exceptions: &'static [(Class, f64)],
+    ansi: [Color; CLASSES],
+) -> Palette {
+    let (comment, numbers) = if light {
+        (f.subtext1, f.overlay2)
+    } else {
+        (f.overlay2, f.overlay1)
+    };
+    let (bg_ansi, fg_ansi) = if light {
+        (Color::White, Color::Black)
+    } else {
+        (Color::Black, Color::White)
+    };
+    Palette {
+        name,
+        description,
+        reference: catppuccin::rgb(f.base),
+        background: Some(catppuccin::rgb(f.base)),
+        text: Some(catppuccin::rgb(f.text)),
+        min_contrast: 4.5,
+        exceptions,
+        light,
+        colors: [
+            rgb_ansi(f.mauve, ansi[0]),     // palabra_clave
+            rgb_ansi(f.peach, ansi[1]),     // constante
+            rgb_ansi(comment, ansi[2]),     // comentario
+            rgb_ansi(f.green, ansi[3]),     // cadena
+            rgb_ansi(f.peach, ansi[4]),     // numero
+            rgb_ansi(f.sky, ansi[5]),       // operador
+            rgb_ansi(f.sky, ansi[6]),       // separador
+            rgb_ansi(f.overlay2, ansi[7]),  // delimitador
+            rgb_ansi(f.blue, ansi[8]),      // funcion_api
+            rgb_ansi(f.text, ansi[9]),      // funcion
+            rgb_ansi(f.pink, ansi[10]),     // biblioteca
+            rgb_ansi(f.lavender, ansi[11]), // parametro
+            rgb_ansi(f.flamingo, ansi[12]), // clave
+            rgb_ansi(f.maroon, ansi[13]),   // definicion
+            PLAIN,                          // variable
+            rgb_ansi(f.yellow, ansi[15]),   // nota
+            rgb_ansi(f.overlay1, ansi[16]), // silencio
+            rgb_ansi(f.red, ansi[17]),      // acento
+            rgb_ansi(f.teal, ansi[18]),     // legato
+            rgb_ansi(f.pink, ansi[19]),     // corte
+            rgb_ansi(f.sapphire, ansi[20]), // efecto_paso
+            rgb_ansi(f.flamingo, ansi[21]), // modificador
+            rgb_ansi(f.red, ansi[22]),      // invalido
+        ],
+        editor: Some(EditorColors {
+            line_number: rgb_ansi(numbers, Color::DarkGray),
+            line_number_current: rgb_ansi(
+                f.lavender,
+                if light { Color::Blue } else { Color::LightBlue },
+            ),
+            current_line: rgb_ansi(
+                f.surface0,
+                if light { Color::Gray } else { Color::DarkGray },
+            ),
+            cursor: rgb_ansi(f.rosewater, fg_ansi),
+            cursor_text: rgb_ansi(if light { f.text } else { f.crust }, bg_ansi),
+            selection: rgb_ansi(
+                f.surface2,
+                if light { Color::Gray } else { Color::DarkGray },
+            ),
+            search: rgb_ansi(f.yellow, Color::Yellow),
+            search_text: rgb_ansi(if light { f.text } else { f.crust }, Color::Black),
+            error: rgb_ansi(f.red, if light { Color::Red } else { Color::LightRed }),
+            warning: rgb_ansi(f.yellow, Color::Yellow),
+            hint: rgb_ansi(f.teal, Color::Cyan),
+        }),
+    }
+}
 
 /// Una paleta por su nombre.
 pub fn palette(name: &str) -> Option<&'static Palette> {
@@ -182,9 +424,10 @@ pub fn palette(name: &str) -> Option<&'static Palette> {
 }
 
 /// Cuántos colores tiene la terminal (para los de sintaxis).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Depth {
     TrueColor,
+    #[default]
     Colors256,
     Colors16,
 }
@@ -236,6 +479,24 @@ pub struct SyntaxConfig {
     pub overrides: Vec<(Class, Color)>,
     pub background: Option<Color>,
     pub text: Option<Color>,
+    /// `[editor] fondo`.
+    pub fill: Fill,
+}
+
+impl SyntaxConfig {
+    /// El aviso de una paleta clara sin su fondo (`fondo = "terminal"` sin
+    /// un `fondo` propio en `[colores.sintaxis]`): no se lee en una
+    /// terminal oscura.
+    pub fn warning(&self) -> Option<String> {
+        (self.on && self.palette.light && self.fill == Fill::Terminal && self.background.is_none())
+            .then(|| {
+                format!(
+                    "[editor] fondo = \"terminal\" con la paleta {}: sus colores son para un fondo \
+                     claro y no se leen en una terminal oscura; usa fondo = \"paleta\"",
+                    self.palette.name
+                )
+            })
+    }
 }
 
 impl Default for SyntaxConfig {
@@ -249,6 +510,7 @@ impl Default for SyntaxConfig {
             overrides: Vec::new(),
             background: None,
             text: None,
+            fill: Fill::Palette,
         }
     }
 }
@@ -272,6 +534,71 @@ pub struct SyntaxTheme {
     pub styles: [Style; CLASSES],
     /// Estilo de base del editor (fondo y texto de la paleta).
     pub base: Style,
+    /// Los colores del editor de la paleta, ya resueltos (`None`: los de
+    /// siempre).
+    pub ui: Option<EditorStyles>,
+    /// Con cuántos colores se resolvió.
+    pub depth: Depth,
+}
+
+/// Los colores del editor de una paleta, resueltos para la terminal.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EditorStyles {
+    pub line_number: Style,
+    pub line_number_current: Style,
+    /// La línea del cursor: su fondo o, si no se distingue del fondo del
+    /// editor (16 colores), subrayada.
+    pub current_line: Style,
+    pub cursor: Style,
+    pub selection: Style,
+    pub search: Style,
+    pub error: Color,
+    pub warning: Color,
+    pub hint: Color,
+    /// El fondo de la paleta en RGB (si lo pinta), para el fondo apagado
+    /// del resaltado en vivo de las pistas no seleccionadas: el color de la
+    /// pista mezclado con este fondo, no oscurecido.
+    pub live_bg: Option<(u8, u8, u8)>,
+}
+
+/// Cuánto color de la pista lleva el fondo del resaltado en vivo de las
+/// pistas no seleccionadas sobre el fondo de una paleta con colores del
+/// editor (el resto, el fondo).
+pub const LIVE_MIX: f32 = 0.5;
+
+impl SyntaxTheme {
+    /// El fondo apagado del resaltado en vivo para el color `full` de una
+    /// pista, si la paleta lo decide (ver [`EditorStyles::live_bg`]).
+    pub fn live_dim(&self, full: Color) -> Option<Color> {
+        let ui = self.ui?;
+        let (br, bgc, bb) = ui.live_bg?;
+        let (r, g, b) = theme::rgb(full)?;
+        let mix = |amount: f32| {
+            let m = |c: u8, bg: u8| (c as f32 * amount + bg as f32 * (1.0 - amount)).round() as u8;
+            (m(r, br), m(g, bgc), m(b, bb))
+        };
+        // Lejos de la selección (si se pareciera, más o menos color).
+        let selection = ui.selection.bg.and_then(theme::rgb);
+        let far = |(r, g, b): (u8, u8, u8)| {
+            selection.is_none_or(|(sr, sg, sb)| {
+                (r as i32 - sr as i32).abs()
+                    + (g as i32 - sg as i32).abs()
+                    + (b as i32 - sb as i32).abs()
+                    >= 80
+            })
+        };
+        let (r, g, b) = [LIVE_MIX, 0.65, 0.35, 0.8]
+            .into_iter()
+            .map(mix)
+            .find(|c| far(*c))
+            .unwrap_or_else(|| mix(LIVE_MIX));
+        let color = Color::Rgb(r, g, b);
+        Some(match self.depth {
+            Depth::TrueColor => color,
+            Depth::Colors256 => theme::downgrade(color),
+            Depth::Colors16 => theme::downgrade16(color),
+        })
+    }
 }
 
 impl Default for SyntaxTheme {
@@ -287,6 +614,8 @@ impl SyntaxTheme {
             on: false,
             styles: [Style::new(); CLASSES],
             base: Style::new(),
+            ui: None,
+            depth: Depth::default(),
         }
     }
 
@@ -327,9 +656,19 @@ impl SyntaxTheme {
             }
             styles[i] = style;
         }
+        // Con `fondo = "terminal"`, el de la paleta no (uno propio de
+        // `[colores.sintaxis]`, sí).
+        let palette_background = match config.fill {
+            Fill::Palette => palette.background,
+            Fill::Terminal => None,
+        };
+        let background_rgb = config
+            .background
+            .and_then(theme::rgb)
+            .or(palette_background);
         let background = config
             .background
-            .or_else(|| rgb(palette.background))
+            .or_else(|| rgb(palette_background))
             .map(|c| resolve(c, None));
         let text = config
             .text
@@ -342,10 +681,44 @@ impl SyntaxTheme {
         if let Some(fg) = text {
             base = base.fg(fg);
         }
+        let paint = |p: Paint| -> Option<Color> { rgb(p.rgb).map(|c| resolve(c, p.ansi)) };
+        let ui = palette.editor.map(|e| {
+            let fg = |p: Paint| paint(p).map_or(Style::new(), |c| Style::new().fg(c));
+            let bg = |p: Paint| paint(p).map_or(Style::new(), |c| Style::new().bg(c));
+            let current = paint(e.current_line);
+            let current_line = match current {
+                Some(c) if Some(c) != background => Style::new().bg(c),
+                _ => Style::new().add_modifier(Modifier::UNDERLINED),
+            };
+            // El cursor, invertido (como el del widget: las capas lo
+            // reconocen así): el color del texto hace de fondo.
+            let cursor = Style::new()
+                .add_modifier(Modifier::REVERSED)
+                .fg(paint(e.cursor).unwrap_or(Color::Reset))
+                .bg(paint(e.cursor_text).unwrap_or(Color::Reset));
+            let mut search = bg(e.search);
+            if let Some(c) = paint(e.search_text) {
+                search = search.fg(c);
+            }
+            EditorStyles {
+                line_number: fg(e.line_number),
+                line_number_current: fg(e.line_number_current),
+                current_line,
+                cursor,
+                selection: bg(e.selection),
+                search,
+                error: paint(e.error).unwrap_or(Color::Red),
+                warning: paint(e.warning).unwrap_or(Color::Yellow),
+                hint: paint(e.hint).unwrap_or(Color::Cyan),
+                live_bg: background_rgb,
+            }
+        });
         SyntaxTheme {
             on: true,
             styles,
             base,
+            ui,
+            depth,
         }
     }
 
@@ -701,15 +1074,25 @@ pub fn paint(
 #[cfg(test)]
 mod tests;
 
-/// La tabla de clases y colores de cada paleta para `docs/GUIA.md`.
+/// La tabla de clases y colores de cada paleta para `docs/GUIA.md`: una
+/// con las de siempre y otra con las de Catppuccin (con el nombre oficial
+/// de cada color y su contraste sobre `base`).
 #[cfg(test)]
 pub fn guide_table() -> String {
+    let own: Vec<&Palette> = PALETTES.iter().filter(|p| p.editor.is_none()).collect();
+    let ctp: Vec<(&Palette, &catppuccin::Flavor)> = [
+        ("catppuccin-latte", &catppuccin::LATTE),
+        ("catppuccin-frappe", &catppuccin::FRAPPE),
+    ]
+    .into_iter()
+    .filter_map(|(n, f)| palette(n).map(|p| (p, f)))
+    .collect();
     let mut out = String::from("| Clase | Qué es |");
-    for p in &PALETTES {
+    for p in &own {
         out.push_str(&format!(" `{}` |", p.name));
     }
     out.push_str(" 16 colores (`oscura`) |\n| --- | --- |");
-    for _ in &PALETTES {
+    for _ in &own {
         out.push_str(" --- |");
     }
     out.push_str(" --- |\n");
@@ -719,13 +1102,12 @@ pub fn guide_table() -> String {
         Class::Invalid => " (subrayado)",
         _ => "",
     };
+    let hex = |(r, g, b): (u8, u8, u8)| format!("#{r:02x}{g:02x}{b:02x}");
     for (i, class) in Class::ALL.iter().enumerate() {
         out.push_str(&format!("| `{}` | {} |", class.key(), class.description()));
-        for p in &PALETTES {
+        for p in &own {
             match p.colors[i].rgb {
-                Some((r, g, b)) => {
-                    out.push_str(&format!(" `#{r:02x}{g:02x}{b:02x}`{} |", style(*class)))
-                }
+                Some(rgb) => out.push_str(&format!(" `{}`{} |", hex(rgb), style(*class))),
                 None => out.push_str(" el del texto |"),
             }
         }
@@ -735,13 +1117,78 @@ pub fn guide_table() -> String {
         }
         out.push('\n');
     }
-    for p in &PALETTES {
-        let fondo = p
-            .background
-            .map_or("el de la terminal".to_string(), |(r, g, b)| {
-                format!("`#{r:02x}{g:02x}{b:02x}`")
-            });
+    for p in &own {
+        let fondo = p.background.map_or("el de la terminal".to_string(), |rgb| {
+            format!("`{}`", hex(rgb))
+        });
         out.push_str(&format!("\nFondo de `{}`: {fondo}.", p.name));
+    }
+    out.push_str("\n\nLas de **Catppuccin** (colores oficiales, con su nombre; el contraste, sobre su `base` en truecolor, y con ⚠ si no llega a 4,5:1):\n\n| Clase |");
+    for (p, _) in &ctp {
+        out.push_str(&format!(" `{}` |", p.name));
+    }
+    out.push_str("\n| --- |");
+    for _ in &ctp {
+        out.push_str(" --- |");
+    }
+    out.push('\n');
+    let cell = |p: &Palette, f: &catppuccin::Flavor, rgb: (u8, u8, u8)| {
+        let c = Color::Rgb(rgb.0, rgb.1, rgb.2);
+        let bg = Color::Rgb(p.reference.0, p.reference.1, p.reference.2);
+        let ratio = theme::contrast(c, bg).unwrap_or(0.0);
+        let code = (rgb.0 as u32) << 16 | (rgb.1 as u32) << 8 | rgb.2 as u32;
+        let mark = if ratio < 4.5 { " ⚠" } else { "" };
+        format!(
+            "{} `{}` {:.2}:1{mark}",
+            f.name_of(code).unwrap_or("?"),
+            hex(rgb),
+            ratio
+        )
+        .replace('.', ",")
+    };
+    for (i, class) in Class::ALL.iter().enumerate() {
+        out.push_str(&format!("| `{}` |", class.key()));
+        for (p, f) in &ctp {
+            match p.colors[i].rgb {
+                Some(rgb) => out.push_str(&format!(" {}{} |", cell(p, f, rgb), style(*class))),
+                None => out.push_str(" el del texto (`text`) |"),
+            }
+        }
+        out.push('\n');
+    }
+    type Get = fn(&EditorColors) -> Paint;
+    let rows: [(&str, Get); 7] = [
+        ("números de línea", |e| e.line_number),
+        ("número de la línea actual", |e| e.line_number_current),
+        ("fondo de la línea actual", |e| e.current_line),
+        ("cursor", |e| e.cursor),
+        ("fondo de la selección", |e| e.selection),
+        ("fondo de la búsqueda", |e| e.search),
+        ("avisos / pistas del linter", |e| e.warning),
+    ];
+    for (name, get) in rows {
+        out.push_str(&format!("| {name} |"));
+        for (p, f) in &ctp {
+            let e = p.editor.unwrap();
+            let rgb = get(&e).rgb.unwrap();
+            let code = (rgb.0 as u32) << 16 | (rgb.1 as u32) << 8 | rgb.2 as u32;
+            out.push_str(&format!(
+                " {} `{}` |",
+                f.name_of(code).unwrap_or("?"),
+                hex(rgb)
+            ));
+        }
+        out.push('\n');
+    }
+    out.push_str("| fondo del editor |");
+    for (p, f) in &ctp {
+        let rgb = p.background.unwrap();
+        let code = (rgb.0 as u32) << 16 | (rgb.1 as u32) << 8 | rgb.2 as u32;
+        out.push_str(&format!(
+            " {} `{}` |",
+            f.name_of(code).unwrap_or("?"),
+            hex(rgb)
+        ));
     }
     out.push('\n');
     out
