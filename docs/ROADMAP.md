@@ -1101,3 +1101,18 @@ en «Mejoras sueltas» de [docs/ESTADO.md](ESTADO.md).
     6. ✅ **Guía y recetas**.
     7. ⏳ **En vivo por MIDI**: sin hacer (toca el motor de forma no
        trivial); diseño y coste en «Arpegiador» de [docs/ESTADO.md](ESTADO.md).
+35. ✅ **Resaltado de sintaxis** (pedido por el usuario; continuación del
+    editor): el código del editor coloreado según una paleta. Detalle y
+    decisiones en «Resaltado de sintaxis» de [docs/ESTADO.md](ESTADO.md).
+    1. ✅ **Lexer de Lua** por líneas con estado, tolerante y acotado, con
+       la API y los parámetros del registro.
+    2. ✅ **Clases y paleta**: `oscura`, `clara` y `contraste` en
+       `[editor] paleta`, colores sueltos en `[colores.sintaxis]`,
+       contraste WCAG comprobado.
+    3. ✅ **Notación** dentro de las cadenas de `steps`/`melody`, con el
+       lector de la carga.
+    4. ✅ **Capas, vim y degradación**: cursor, selección y búsqueda encima;
+       truecolor, 256 y 16 colores; `NO_COLOR` y ASCII sin colores.
+    5. ✅ **Caché incremental**: solo se lee lo que cambia y lo que se ve.
+    6. ✅ **Ventana aparte**: el mismo resaltador con su propia paleta.
+    7. ✅ **Documentación**: guía con las clases, las paletas y un ejemplo.

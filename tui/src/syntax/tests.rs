@@ -507,3 +507,31 @@ fn medida_del_resaltado() {
 fn repeat(base: &[String], rows: usize) -> Vec<String> {
     base.iter().cycle().take(rows).cloned().collect()
 }
+
+#[test]
+fn the_guide_lists_the_syntax_palettes() {
+    const BEGIN: &str = "<!-- sintaxis:inicio (generado desde tui/src/syntax.rs) -->";
+    const END: &str = "<!-- sintaxis:fin -->";
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/GUIA.md");
+    let guide = std::fs::read_to_string(path).unwrap();
+    let begin = guide
+        .find(BEGIN)
+        .expect("faltan las marcas sintaxis:inicio/fin")
+        + BEGIN.len();
+    let end = guide[begin..].find(END).unwrap() + begin;
+    let updated = format!(
+        "{}\n\n{}\n{}",
+        &guide[..begin],
+        guide_table(),
+        &guide[end..]
+    );
+    if std::env::var_os("ACTUALIZAR_GUIA").is_some() {
+        std::fs::write(path, &updated).unwrap();
+        return;
+    }
+    assert!(
+        updated == guide,
+        "docs/GUIA.md no coincide con tui/src/syntax.rs: \
+         ACTUALIZAR_GUIA=1 cargo test -p tui the_guide_lists_the_syntax_palettes"
+    );
+}

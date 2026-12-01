@@ -142,6 +142,8 @@ la sección 4 (con sus parámetros, rangos y un ejemplo cada una).
 
 **Editor** (sección 2)
 - Autocompletado, ayuda contextual y errores subrayados mientras escribes;
+  el código coloreado según una paleta, también la notación dentro de las
+  cadenas ([Resaltado de sintaxis](#resaltado-de-sintaxis));
   paleta de comandos (F1) y línea de órdenes (F2); biblioteca de bloques y
   ranuras; el editor en su propia ventana (`--split`); dónde sirve el
   ratón, en [El ratón, de un vistazo](#el-ratón-de-un-vistazo).
@@ -2604,6 +2606,157 @@ nada. Shift y arrastrar (Alt en algunas
 terminales) sigue seleccionando texto para copiar con la terminal.
 
 > **Usado en el tutorial:** [paso 6, Efectos en un solo corte](PRIMERA-CANCION.md#paso-6-efectos-en-un-solo-corte) · [paso 7, Efectos de pista y automatización](PRIMERA-CANCION.md#paso-7-efectos-de-pista-y-automatización) · [paso 12, Variación y estructura](PRIMERA-CANCION.md#paso-12-variación-y-estructura).
+
+### Resaltado de sintaxis
+
+El código del editor se colorea según una paleta: palabras clave,
+números, cadenas, comentarios, las funciones y los parámetros que conoce
+la API (distintos de tus funciones y de la librería de Lua) y, dentro de
+las cadenas de `steps("...")` y `melody("...")`, cada parte de la
+notación. Así se ve de un vistazo qué es cada cosa, y si un paso no sale
+de color es que la notación no lo entiende.
+
+```
+bpm(170) -- tempo
+│   │    └ comentario (en cursiva)
+│   └ numero
+└ funcion_api
+local amen = sample("amen.wav"):slice(8)
+│     │    │ │      │          │└ funcion_api (método)
+│     │    │ │      │          └ separador
+│     │    │ │      └ cadena
+│     │    │ └ funcion_api
+│     │    └ operador
+│     └ definicion
+└ palabra_clave (en negrita)
+track("d", amen):steps("1 . 3! kick x{lp=800} 2^7 _")
+                        │ │ ││ │     │         │  └ legato
+                        │ │ ││ │     │         └ modificador
+                        │ │ ││ │     └ efecto_paso (800: numero)
+                        │ │ ││ └ corte (etiqueta)
+                        │ │ │└ acento
+                        │ │ └ corte
+                        │ └ silencio
+                        └ corte
+  :fx("filter", { cutoff = 3000, mio = 1 })
+                  │              └ clave (no)
+                  └ parametro (lo conoce el registro)
+track("b", sh101{}):melody("c3 eb3! . c+e+g")
+           │                │  │       └ modificador (acorde)
+           │                │  └ nota
+           │                └ nota
+           └ funcion_api
+```
+
+Qué es de la API y qué parámetro conoce lo dice el registro de la API
+(el mismo de la sección 4), no una lista aparte: un método solo cuenta como
+de la API tras `:` (`t:steps(...)`), así que una función tuya que se llame
+`steps` sale con el color de tus funciones. Cada paso de la notación se
+lee con el mismo lector que la carga: lo que sale en color es lo que se
+cargaría. Una cadena que no es el argumento de `steps`, `melody`, `arp`,
+`rotate`, `mutate`, `shuffle` o `reverse_pattern` es una cadena normal.
+
+**Las paletas.** `[editor] paleta` elige una:
+
+- **`oscura`** (la de siempre): colores de la paleta de 256 que ya usa la
+  interfaz (el celeste del acento en la API, el rosa y el amarillo del
+  resaltado en vivo en la notación y los números) sobre el fondo de la
+  terminal; en 256 colores se ve exactamente igual que en truecolor.
+- **`clara`**: colores oscuros sobre un fondo claro que pinta ella misma en
+  el editor (`#fafafa`, texto `#262626`), para que se lea aunque la
+  terminal sea oscura.
+- **`contraste`**: alto contraste, colores vivos sobre negro, todos a 7:1 o
+  más.
+
+Todos los colores de las tres se leen sobre su fondo con un contraste de
+4,5:1 o más (el mínimo de WCAG para texto normal; un test lo comprueba).
+Las variables no llevan color: el texto de siempre, menos ruido.
+
+**Colores sueltos.** `[colores.sintaxis]` cambia el color de una clase (o
+`fondo` y `texto`, el fondo y el texto del editor) sobre la paleta elegida,
+en `#rrggbb`, con un nombre de los 16 (`cyan`, `lightred`...) o con un
+número de la paleta de 256. Las claves de `[colores]` de siempre no
+cambian, y una configuración sin nada de esto sigue igual, con la paleta
+oscura.
+
+```toml
+[editor]
+paleta = "oscura"            # o "clara", o "contraste"
+sintaxis_colores = "auto"    # o "truecolor", "256", "16"
+sintaxis_cursiva = false     # si tu terminal dibuja mal la cursiva
+
+[colores.sintaxis]
+comentario = "#6c6c6c"
+funcion_api = "lightcyan"
+nota = 213
+```
+
+<!-- sintaxis:inicio (generado desde tui/src/syntax.rs) -->
+
+| Clase | Qué es | `oscura` | `clara` | `contraste` | 16 colores (`oscura`) |
+| --- | --- | --- | --- | --- | --- |
+| `palabra_clave` | palabras clave: `local`, `function`, `if`, `for`, `return`, `end`, `and`… | `#d787ff` (negrita) | `#8700af` (negrita) | `#ffff00` (negrita) | lightmagenta |
+| `constante` | `true`, `false` y `nil` | `#ff875f` | `#af0000` | `#ff8700` | lightred |
+| `comentario` | comentarios: `-- …` y `--[[ … ]]` (también con niveles, `--[==[ … ]==]`) | `#8a8a8a` (cursiva) | `#6c6c6c` (cursiva) | `#bcbcbc` (cursiva) | darkgray |
+| `cadena` | cadenas: `"…"`, `'…'` y `[[ … ]]` (que pueden ocupar varias líneas) | `#afd787` | `#005f00` | `#00ff00` | green |
+| `numero` | números: `120`, `0.5`, `1e-3`, `0xff` | `#ffd75f` | `#875f00` | `#00ffff` | yellow |
+| `operador` | operadores: `+ - * / % ^ # == ~= <= >= .. =`… | `#bcbcbc` | `#444444` | `#ffffff` | gray |
+| `separador` | separadores: `, ; . :` | `#a8a8a8` | `#585858` | `#ffffff` | gray |
+| `delimitador` | paréntesis, corchetes y llaves | `#d0d0d0` | `#303030` | `#ffffff` | white |
+| `funcion_api` | funciones y métodos de la API (`track`, `:steps`, `:fx`, `sh101`…), según el registro | `#5fd7ff` | `#005f87` | `#5fffff` | lightcyan |
+| `funcion` | llamadas a otras funciones (las tuyas) | `#87afff` | `#0000af` | `#87d7ff` | lightblue |
+| `biblioteca` | la librería de Lua: `print`, `pairs`, `math`, `string.format`… | `#5fafaf` | `#005f5f` | `#afafff` | cyan |
+| `parametro` | claves de las tablas de opciones que el registro conoce (`cutoff = 800`) | `#ffaf87` | `#af005f` | `#ffaf00` | lightyellow |
+| `clave` | otras claves de una tabla | `#d7d7af` | `#875f5f` | `#ffd7af` | gray |
+| `definicion` | nombres que se definen: tras `local`, `function` y `for`, y los parámetros | `#87d7af` | `#5f0087` | `#d7ffd7` | lightgreen |
+| `variable` | los demás nombres (sin color en las paletas incluidas) | el del texto | el del texto | el del texto | el del texto |
+| `nota` | notación: notas y grados (`c3`, `eb2`, `5`) | `#ff87d7` | `#870087` | `#ff87ff` | lightmagenta |
+| `silencio` | notación: silencio (`.`) | `#949494` | `#6c6c6c` | `#d0d0d0` | darkgray |
+| `acento` | notación: accent (`!`) | `#ffaf5f` | `#d70000` | `#ff5f5f` | lightred |
+| `legato` | notación: slide (`/`) y alargar el golpe (`_`) | `#87d7ff` | `#005faf` | `#87ffff` | lightcyan |
+| `corte` | notación: el corte (`3`, `x`, una etiqueta) | `#d7ff87` | `#5f5f00` | `#ffff87` | lightgreen |
+| `efecto_paso` | notación: efectos del paso entre llaves (`{lp=800}`) | `#af87ff` | `#5f00af` | `#d7afff` | magenta |
+| `modificador` | notación: los demás sufijos (`'`, `^7`, `@0.5`, `r4`, `~800`) y el `+` de los acordes | `#d7af87` | `#5f5f87` | `#ffd787` | yellow |
+| `invalido` | lo que Lua no entiende: un número mal escrito (`3..4`) o un carácter suelto (`$`) | `#ff5f5f` (subrayado) | `#d70000` (subrayado) | `#ff5f5f` (subrayado) | red |
+
+Fondo de `oscura`: el de la terminal.
+Fondo de `clara`: `#fafafa`.
+Fondo de `contraste`: `#000000`.
+
+<!-- sintaxis:fin -->
+
+**Encima del color de sintaxis**, de más a menos importante: el cursor, la
+selección, lo que encuentra la búsqueda (`/` en vim o Ctrl-F), el
+[resaltado en vivo](#resaltado-en-vivo) de lo que suena, los errores del
+linter y de la notación, la línea del cursor y la pareja del paréntesis.
+El color de sintaxis solo cambia el del texto: sobre el fondo apagado de
+lo que suena en otra pista, o sobre la selección, se sigue viendo (en la
+selección, si se lee sobre su fondo; si no, el texto va en el color de la
+terminal).
+
+**La terminal.** Con `sintaxis_colores = "auto"`: truecolor si `COLORTERM`
+lo dice, 16 colores con un `TERM` de consola (`linux`, `vt100`...) y 256
+en lo demás. En 16 colores, cada paleta tiene sus equivalentes elegidos
+para que las palabras clave, los comentarios, las cadenas, los números, la
+API y las notas no se confundan, y la API va además en negrita. Con
+`NO_COLOR` puesta, en ASCII (`[interfaz] ascii`, o un `LANG` sin UTF-8) o
+con `[editor] sintaxis = false`, el código sale sin colores de sintaxis,
+como antes. La ventana aparte del editor (`--split`) lee su propia
+configuración: si su terminal tiene otros colores, se adapta a la suya.
+
+**Lo que cuesta.** Cada línea se lee una vez y se guarda; al escribir se
+vuelve a leer solo la línea que cambia (y las de debajo si abres o cierras
+una cadena larga o un comentario de bloque, hasta donde vuelve a quedar
+como estaba), y solo hasta la última a la vista. Sin escribir no se lee
+nada. Una línea larguísima se lee hasta la columna 4096: lo que sigue
+queda sin color.
+
+**Límites.** Se lee línea a línea, sin entender el programa entero: una
+función tuya que tape una global de la API (`local function track() ...
+end`) sigue saliendo con el color de la API en sus llamadas; una cadena
+entre comillas sin cerrar llega solo hasta el final de su línea (como dice
+Lua), y una cadena larga (`[[`) o un comentario de bloque sin cerrar
+colorean hasta el final del texto, que es lo que leería Lua.
 
 ### Resaltado en vivo
 
@@ -7249,6 +7402,21 @@ arrange({ {"intro", 4}, {"drop", 8} })
 > **Usado en el tutorial:** [paso 12, Variación y estructura](PRIMERA-CANCION.md#paso-12-variación-y-estructura).
 
 ## 7. Solución de problemas
+
+### Los colores del código se ven mal
+
+- **Cursiva rota o en otro color**: algunas terminales (o tmux sin
+  `terminal-features` de cursiva) dibujan la cursiva con otro color o en
+  vídeo inverso: `[editor] sintaxis_cursiva = false`. Lo mismo con la
+  negrita (`sintaxis_negrita`).
+- **Colores apagados o raros dentro de tmux**: tmux no pasa `COLORTERM`;
+  si tu terminal tiene truecolor, pon `sintaxis_colores = "truecolor"` (o
+  `set -g default-terminal "tmux-256color"` y `set -as terminal-features
+  ",*:RGB"` en tmux). En una consola de 16 colores, `"16"`.
+- **Fondo claro**: `paleta = "clara"` pinta su propio fondo en el editor;
+  la oscura deja el de la terminal.
+- **Sin colores**: mira si tienes `NO_COLOR` puesta, si la interfaz va en
+  ASCII (`LANG` sin UTF-8) o `[editor] sintaxis = false`.
 
 ### Cortes mal detectados
 

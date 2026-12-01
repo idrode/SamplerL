@@ -5997,6 +5997,35 @@ El código del editor se pinta según una paleta: palabras clave, símbolos, nú
 - **La ventana aparte lee su propia configuración**: `main.rs` carga `config.toml` y pone el tema del hilo (`theme::set(config.theme)`) también al abrir la ventana del editor, y el tema lleva la sintaxis ya resuelta (paleta, colores sueltos, profundidad según su `COLORTERM`/`TERM`, `NO_COLOR`). La principal no manda colores por el socket: el protocolo no cambia (sigue en la versión 8). Si las dos terminales son distintas (truecolor en una y 256 en otra), cada una degrada a lo suyo.
 - **Test** (`the_editor_window_paints_the_same_as_the_main_one`): el mismo texto en la principal y en la ventana aparte (unida a una principal por el socket), con los colores y estilos de cada carácter iguales en las dos pantallas.
 
+### Decisiones
+
+- **Un lexer nuevo, por líneas, y no ampliar `lint::lex`**: el del linter lee el texto entero de una vez, tira los comentarios y no tiene estado entre líneas; para pintar hace falta lo contrario (los comentarios, y releer solo lo que cambia). Los dos conviven: el de pintar no decide nada de lo que hace el linter (ni al revés), y unificarlos sería tocar el linter, el ajuste de números y los sitios en vivo, que funcionan y tienen sus tests. `brackets::mask` (la pareja del paréntesis) tampoco cambia; podría usar el estado del nuevo para no equivocarse dentro de una cadena larga de varias líneas (ver «Ideas»).
+- **Sin dependencias nuevas**: ni tree-sitter ni syntect (el lexer de Lua, con la notación, es un archivo de unas mil líneas escrito a mano, y es más rápido de lo que hace falta). `unicode-width` pasa a dependencia directa de `tui`, en la versión que ya estaba en `Cargo.lock` por ratatui y ratatui-textarea: es la medición del ancho que usa el propio widget del editor, así que el color cae exactamente donde se dibuja cada carácter.
+- **Pintar encima del widget y no dentro**: `ratatui-textarea` no tiene ganchos para el estilo de cada trozo; en vez de cambiarlo (o copiar su dibujo), el color se pone después en las celdas del búfer, como ya hacían el resaltado en vivo, el linter y la pareja. Por eso el cursor, la selección y la búsqueda (que pinta el widget) se respetan mirando qué celdas son suyas.
+- **Capas**: las del enunciado. El número que se ajusta con el ratón queda encima de todo (es un gesto en curso, como el cursor). Que la selección y el cursor tapen ahora el resaltado en vivo, la pareja y la línea del error es un cambio de comportamiento a propósito (antes los tapaban ellos).
+- **Paletas**: `oscura` por defecto y hecha de los colores de 256 que ya usa la interfaz (no cambia nada al degradar); `clara` y `contraste` pintan su propio fondo, porque una paleta pensada para fondo claro no se lee sobre una terminal oscura y no hay forma fiable de saber el fondo de la terminal. Las variables sin color en las tres. Contraste mínimo 4,5:1 (7:1 en la de contraste) contra el fondo de la paleta, en truecolor y en 256.
+- **16 colores**: equivalentes a mano por paleta (el más cercano por RGB juntaba clases distintas en el mismo color) y la API en negrita. `TERM` de consola para detectarlo; en lo demás, 256, como el resto de la interfaz.
+- **`NO_COLOR`**: solo apaga la sintaxis (el resto de la interfaz no lo miraba; cambiarlo sería otro trabajo). **ASCII**: sin colores de sintaxis, como pide el enunciado.
+- **Notación**: válida según el lector de la carga, con dos concesiones porque el editor no sabe lo que sabe la carga: las etiquetas de corte (cualquiera vale) y los efectos de las llaves (cualquier nombre con la forma bien escrita). Lo que no existe lo subraya el diagnóstico en vivo, que va encima.
+- **Lo que no se resuelve línea a línea**: si una función propia tapa una global de la API, si una variable es local o global (las dos son `variable`; `definicion` marca solo dónde se definen). Haría falta leer el texto entero en cada cambio, que es justo lo que la caché evita.
+- **Tope de línea**: 4096 caracteres; trabajo por línea acotado por eso y porque cada vuelta del lector avanza al menos un carácter.
+
+### Qué probar a mano (en el Asahi, con kitty y dentro de tmux)
+
+- Cada paleta (`[editor] paleta = "oscura"`, `"clara"`, `"contraste"`) con un script con comentarios de línea y de bloque, cadenas largas de varias líneas y notación en `steps`/`melody` (por ejemplo `scripts/ejemplos/`); que la cursiva y la negrita se vean bien (si no, `sintaxis_cursiva = false`).
+- Escribir una comilla sin cerrar: solo esa línea cambia; escribir `--[[`: el resto se vuelve comentario hasta `]]`, y al borrarlo vuelve.
+- Con la canción sonando: el resaltado en vivo del paso que suena encima del color de la notación (la pista seleccionada en negro sobre su color; las demás, su fondo apagado con el color de sintaxis visible).
+- Seleccionar con Shift o el ratón y buscar con Ctrl-F y con `/` en vim: la selección y la búsqueda encima del color.
+- La ventana aparte del editor (`--split`), con la misma paleta y con otra en una terminal distinta.
+- `LANG=C` (ASCII: sin colores de sintaxis), `NO_COLOR=1`, y una terminal de 256 colores (`TERM=xterm-256color` sin `COLORTERM`) y otra de 16 (`TERM=linux`, o `sintaxis_colores = "16"`); dentro de tmux, con y sin `sintaxis_colores = "truecolor"`.
+- Un archivo grande (miles de líneas): saltar al final con Ctrl-Fin y escribir; no debe notarse.
+
+### Ideas
+
+- La pareja del paréntesis con el estado del lexer (hoy no ve cadenas largas de varias líneas).
+- Saber las funciones propias que tapan una global de la API (una pasada por el texto entero tras una pausa, como el linter, que la caché podría consultar).
+- Colores para las etiquetas de corte que sí existen frente a las que no (con las etiquetas de la última carga, como el diagnóstico).
+
 ## Audio de prueba y problemas conocidos
 
 - **Audio de prueba repetible**: `scripts/render-demo.sh [entrada.wav]` renderiza `renders/demo.wav` sin usar la salida de audio. Sin argumento genera antes `renders/synth_break.wav` con `cargo run -p engine --example synth_break` (break sintético determinista: 8 golpes en corcheas a 140 BPM, 44,1 kHz). Variables: `PATTERN`, `SLICES`, `BPM`, `BARS`, `MIN_GAP` (ms), `DETECTOR` (`flux`|`energy`). `renders/` está en `.gitignore`. Para escucharlo: `scp <laptop>:~/sampler/renders/demo.wav .`

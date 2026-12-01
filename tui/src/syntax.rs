@@ -700,3 +700,49 @@ pub fn paint(
 
 #[cfg(test)]
 mod tests;
+
+/// La tabla de clases y colores de cada paleta para `docs/GUIA.md`.
+#[cfg(test)]
+pub fn guide_table() -> String {
+    let mut out = String::from("| Clase | Qué es |");
+    for p in &PALETTES {
+        out.push_str(&format!(" `{}` |", p.name));
+    }
+    out.push_str(" 16 colores (`oscura`) |\n| --- | --- |");
+    for _ in &PALETTES {
+        out.push_str(" --- |");
+    }
+    out.push_str(" --- |\n");
+    let style = |class: Class| match class {
+        Class::Keyword => " (negrita)",
+        Class::Comment => " (cursiva)",
+        Class::Invalid => " (subrayado)",
+        _ => "",
+    };
+    for (i, class) in Class::ALL.iter().enumerate() {
+        out.push_str(&format!("| `{}` | {} |", class.key(), class.description()));
+        for p in &PALETTES {
+            match p.colors[i].rgb {
+                Some((r, g, b)) => {
+                    out.push_str(&format!(" `#{r:02x}{g:02x}{b:02x}`{} |", style(*class)))
+                }
+                None => out.push_str(" el del texto |"),
+            }
+        }
+        match PALETTES[0].colors[i].ansi {
+            Some(c) => out.push_str(&format!(" {} |", format!("{c:?}").to_lowercase())),
+            None => out.push_str(" el del texto |"),
+        }
+        out.push('\n');
+    }
+    for p in &PALETTES {
+        let fondo = p
+            .background
+            .map_or("el de la terminal".to_string(), |(r, g, b)| {
+                format!("`#{r:02x}{g:02x}{b:02x}`")
+            });
+        out.push_str(&format!("\nFondo de `{}`: {fondo}.", p.name));
+    }
+    out.push('\n');
+    out
+}
