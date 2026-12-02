@@ -497,6 +497,22 @@ error con la línea y sigue sonando lo anterior; portable (Rust puro).
    `"pad"`). Tres recetas (piano eléctrico, campana, bajo) y un «Paso a
    paso» en la guía. Detalle y decisiones en «Después: el fm» de
    [docs/ESTADO.md](ESTADO.md).
+9. ✅ **Percusión sintética** (después, a petición): `snare{...}` (caja: dos
+   senos con caída de pitch y un chasquido de ruido por un paso alto o banda),
+   `hat{...}` (charles: seis cuadradas inarmónicas, ruido o los dos, paso
+   alto de 24 dB/oct y paso banda, cerrado y abierto con `{open}` y el
+   cerrado que corta el abierto), `clap{...}` (palmas: ráfagas de ruido y
+   cola) y `tom{...}` (la voz del bombo con rangos de tom), dentro del núcleo
+   y con un solo bucle de render; mono con choke, golpes iguales bit a bit
+   salvo con `variacion` (determinista, desde `seed`), `quality = 2` contra el
+   aliasing (medido), lo continuo automatizable, por paso las llaves de cada
+   instrumento y cuatro sonidos de partida por instrumento. Y **redobles con
+   rampa**: `xr8{vol=0.3..1,pitch=0..7,decay=10..80}`, el `rN` de siempre
+   (posiciones exactas) con cada golpe en su parte de la rampa, resuelta al
+   cargar. Dos recetas y la guía. Detalle y decisiones en «Después: la
+   percusión sintética» y «Después: redobles con rampa» de
+   [docs/ESTADO.md](ESTADO.md); inventario en
+   [docs/PERCUSION-ESTADO.md](PERCUSION-ESTADO.md).
 
 Queda para después, sobre el mismo núcleo: pads (polifónico con unison,
 ataque y release largos) y wavetable.
