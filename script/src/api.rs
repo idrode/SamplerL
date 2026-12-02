@@ -245,6 +245,8 @@ const FM_SOUND: &str = "es del sonido del operador y se fija con el sintetizador
 const ARP_LOAD: &str =
     "es una opción del arpegio: se calcula una vez al cargar el script, no suena en el tiempo";
 const KICK_PHASE: &str = "es dónde empieza la onda de cada golpe y se fija con el bombo al cargar; para un golpe distinto, otro `kick{...}` en otra sección";
+const PERC_CHOKE: &str = "es el fundido del golpe que se corta y se fija con el instrumento al cargar: no suena en el tiempo";
+const PERC_VARIATION: &str = "se fija con el instrumento al cargar: la secuencia de cada golpe sale de la semilla y del número del golpe, no del tiempo";
 const KICK_CHOKE: &str =
     "es el fundido del golpe que se corta y se fija con el bombo al cargar: no suena en el tiempo";
 const INSTRUMENT: &str = "cada nota lo lee al nacer y el instrumento se valida entero al cargar; para cambiar la nota, la del paso (`^`)";
@@ -1968,6 +1970,120 @@ pub const FUNCTIONS: &[Function] = &[
             "bpm(128)\n\
              local bd = kick{ root = \"C1\", sweep = 250, sweep_t = 40, decay = 320, click = 0.3, drive = 0.4 }\n\
              track(\"bombo\", bd):steps(\"x . . .  x . . .  x . . .  x . . x{decay=120}\")\n",
+        ),
+    },
+    Function {
+        name: "snare",
+        receiver: Receiver::Global,
+        signature: "snare{ opciones }",
+        returns: Some(Receiver::Instrument),
+        summary: "Caja sintetizada, mono: dos senos con caída de pitch y un chasquido de ruido filtrado.",
+        doc: "Lo mismo que `synth(\"snare\", { ... })`. El cuerpo son dos senos: \
+              el primero en la nota (`root`, F#3 por defecto, o la del paso) y el \
+              segundo a `ratio` veces, con `cuerpo2` de su nivel; los dos empiezan \
+              `caida` semitonos más arriba y bajan en `caida_t` ms (el «pew» de la \
+              caja IDM con `caida` alta). El cuerpo cae en `cuerpo_decay` ms y pesa \
+              `cuerpo`. Encima, el chasquido: ruido blanco inclinado con \
+              `tono_ruido` (-1 oscuro, 1 brillante) por un paso alto (`snap_tipo = \
+              \"hp\"`) o un paso banda (`\"bp\"`) en `snap_filtro` Hz con `snap_q`, \
+              a nivel `snap` y que cae en `snap_decay` ms (lo que más cambia el \
+              carácter: 40 es seco, 400 es una caja larga de ruido). `ruido` reparte \
+              entre cuerpo (0) y chasquido (1). Después, `drive` (con `quality = 2`, \
+              al doble), el paso alto contra la continua, `cutoff`, `level` y `pan`. \
+              Mono: un golpe corta el anterior con un fundido de `choke` ms; todos \
+              los golpes iguales suenan igual salvo con `variacion` (cambios \
+              pequeños y deterministas de golpe a golpe, desde `seed`). Por paso, \
+              `!`, `@`, `^n`, `rN` y, entre llaves, `{snap=...}`, `{snap_decay=...}`, \
+              `{caida=...}`, `{cuerpo_decay=...}`... y `{lp=...}`. `preset`: \
+              `\"breakcore\"`, `\"idm\"`, `\"larga\"`, `\"dist\"`.",
+        params: &[Param {
+            name: "opciones",
+            description: "tabla con sus parámetros (ver abajo)",
+        }],
+        template: "snare{ preset = \"${breakcore}\", snap_decay = ${90} }",
+        example: Some(
+            "bpm(170)\n\
+             local sd = snare{ preset = \"breakcore\", snap_decay = 70, drive = 0.3 }\n\
+             track(\"caja\", sd):steps(\". . . .  x . . .  . . . .  x . xr4{vol=0.3..1} .\")\n",
+        ),
+    },
+    Function {
+        name: "hat",
+        receiver: Receiver::Global,
+        signature: "hat{ opciones }",
+        returns: Some(Receiver::Instrument),
+        summary: "Charles sintetizado, mono: seis cuadradas inarmónicas o ruido, cerrado y abierto con choke.",
+        doc: "Lo mismo que `synth(\"hat\", { ... })`. La fuente (`fuente`) son \
+              seis cuadradas a frecuencias inarmónicas (`\"metal\"`), ruido \
+              (`\"ruido\"`) o las dos (`\"mezcla\"`); `metal` las sube o las baja \
+              (0,25 a 4: más metálico y agudo hacia arriba) y la nota (`root`, C4, o \
+              la del paso) también. Pasa por un paso alto de 24 dB/oct en `hp` Hz y \
+              un paso banda en `bp` Hz con `q`; `brillo` mezcla lo del paso alto \
+              (1) con lo del paso banda (0). El golpe sube en `ataque` ms y cae en \
+              `decay` ms (cerrado) o en `decay_abierto` ms (abierto, `{open}` en el \
+              paso), con la forma `curva` (0 exponencial, 1 más recta y cortada). \
+              Mono: un golpe cerrado corta el abierto con un fundido de `choke` ms, \
+              como en un charles de verdad; entre pistas, `pista:choke(n)`. Después, \
+              `drive`, el paso alto contra la continua, `cutoff`, `level` y `pan`; \
+              para reducir bits, `:fx(\"crush\", ...)` de la pista. Por paso, \
+              `{open}`, `{decay=...}`, `{decay_abierto=...}`, `{metal=...}`, \
+              `{hp=...}`, `{bp=...}`, `{brillo=...}`... `preset`: `\"metal\"`, \
+              `\"glitch\"`, `\"abierto\"`, `\"brillante\"`.",
+        params: &[Param {
+            name: "opciones",
+            description: "tabla con sus parámetros (ver abajo)",
+        }],
+        template: "hat{ preset = \"${metal}\", decay = ${40} }",
+        example: Some(
+            "bpm(170)\n\
+             local hh = hat{ preset = \"metal\", decay = 35, decay_abierto = 400 }\n\
+             track(\"charles\", hh):steps(\"x x x{open} x  x x x x  xr8{vol=0.3..1,decay=10..60} . x . x . x{open} .\")\n",
+        ),
+    },
+    Function {
+        name: "clap",
+        receiver: Receiver::Global,
+        signature: "clap{ opciones }",
+        returns: Some(Receiver::Instrument),
+        summary: "Palmas sintetizadas: ráfagas de ruido por un paso banda y una cola.",
+        doc: "Lo mismo que `synth(\"clap\", { ... })`. `rafagas` golpes cortos de \
+              ruido separados `separacion` ms y, tras el último, una cola que cae \
+              en `decay` ms; todo por un paso banda en `bp` Hz con `q` (la nota, \
+              `root` C4 o la del paso, lo sube o lo baja). `tono_ruido` inclina el \
+              ruido. Después, `drive`, `cutoff`, `level` y `pan`; mono, con `choke` \
+              y `variacion` como la caja. Por paso, `{rafagas=...}`, \
+              `{separacion=...}`, `{decay=...}`, `{bp=...}`, `{q=...}`, `{lp=...}`. \
+              `preset`: `\"clasica\"`, `\"seca\"`, `\"sala\"`, `\"dist\"`.",
+        params: &[Param {
+            name: "opciones",
+            description: "tabla con sus parámetros (ver abajo)",
+        }],
+        template: "clap{ preset = \"${clasica}\" }",
+        example: Some(
+            "bpm(128)\n\
+             track(\"palmas\", clap{ preset = \"clasica\" }):steps(\". . . .  x . . .  . . . .  x . . .\")\n",
+        ),
+    },
+    Function {
+        name: "tom",
+        receiver: Receiver::Global,
+        signature: "tom{ opciones }",
+        returns: Some(Receiver::Instrument),
+        summary: "Tom sintetizado: la voz del bombo con rangos y sonidos de tom.",
+        doc: "Lo mismo que `synth(\"tom\", { ... })`: la voz de `kick{...}` (seno \
+              con barrido, click, saturación y paso bajo) con los mismos parámetros \
+              y valores de partida de tom (`root` A2, barrido más alto y largo, \
+              cola más larga). Por paso, las llaves del bombo. `preset`: \
+              `\"grave\"`, `\"medio\"`, `\"agudo\"`, `\"electro\"`.",
+        params: &[Param {
+            name: "opciones",
+            description: "tabla con sus parámetros (ver abajo)",
+        }],
+        template: "tom{ preset = \"${medio}\" }",
+        example: Some(
+            "bpm(170)\n\
+             local t = tom{ preset = \"medio\" }\n\
+             track(\"toms\", t):steps(\". . . .  . . . .  . . . .  x^7 x^3 x x^-5\")\n",
         ),
     },
     Function {
@@ -5159,6 +5275,787 @@ pub const KICK_PARAMS: &[FxParam] = &[
     },
 ];
 
+/// Parámetros de `snare{ ... }` (los rangos y los valores por defecto de
+/// los numéricos son los de `engine::synth::snare::PARAMS`; un test lo
+/// comprueba).
+pub const SNARE_PARAMS: &[FxParam] = &[
+    FxParam {
+        name: "preset",
+        description: "un sonido de partida: `breakcore` (seca y corta, mucho chasquido), `idm` (con caída de tono marcada), `larga` (ruido largo y brillante) o `dist` (saturada); lo demás de la tabla manda sobre él",
+        default: Some("ninguno"),
+        valid: "`\"breakcore\"`, `\"idm\"`, `\"larga\"` o `\"dist\"`",
+        values: &["breakcore", "idm", "larga", "dist"],
+        template: "preset = \"${breakcore}\"",
+        automate: Auto::No(DISCRETE),
+    },
+    FxParam {
+        name: "root",
+        description: "la nota del cuerpo (el primer seno) con 0 semitonos; un paso con pitch (`x^3`) la sube",
+        default: Some("\"F#3\""),
+        valid: "una nota (`\"C3\"`) o un número MIDI (0–127)",
+        values: &[],
+        template: "root = \"${F#3}\"",
+        automate: Auto::No(INSTRUMENT),
+    },
+    FxParam {
+        name: "caida",
+        description: "lo que cae el pitch del cuerpo al golpear, en semitonos (0: sin caída; 2-5, el golpe de una caja; 12 o más, un «pew»)",
+        default: Some("3"),
+        valid: "0–24",
+        values: &[],
+        template: "caida = ${3}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "caida_t",
+        description: "lo que tarda la caída en llegar a la nota, en ms",
+        default: Some("25"),
+        valid: "1–200",
+        values: &[],
+        template: "caida_t = ${25}",
+        automate: Auto::PerHit,
+    },
+    FxParam {
+        name: "cuerpo",
+        description: "nivel del cuerpo (los dos senos)",
+        default: Some("0.7"),
+        valid: "0–1",
+        values: &[],
+        template: "cuerpo = ${0.7}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "cuerpo_decay",
+        description: "lo que tarda el cuerpo en caer 60 dB, en ms (el segundo seno cae en el 60 % de esto)",
+        default: Some("110"),
+        valid: "10–2000",
+        values: &[],
+        template: "cuerpo_decay = ${110}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "ratio",
+        description: "frecuencia del segundo seno frente al primero (1,6: el de una caja de ritmos; 2,3, más hueco)",
+        default: Some("1.6"),
+        valid: "1–4",
+        values: &[],
+        template: "ratio = ${1.6}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "cuerpo2",
+        description: "nivel del segundo seno frente al primero",
+        default: Some("0.5"),
+        valid: "0–1",
+        values: &[],
+        template: "cuerpo2 = ${0.5}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "snap",
+        description: "nivel del chasquido (el ruido filtrado)",
+        default: Some("0.8"),
+        valid: "0–1",
+        values: &[],
+        template: "snap = ${0.8}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "snap_decay",
+        description: "lo que tarda el chasquido en caer 60 dB, en ms (corto, seca; largo, una caja de sala)",
+        default: Some("130"),
+        valid: "5–2000",
+        values: &[],
+        template: "snap_decay = ${130}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "snap_filtro",
+        description: "corte del filtro del chasquido, en Hz (grave, «de papel»; agudo, brillante)",
+        default: Some("1800"),
+        valid: "200–16000",
+        values: &[],
+        template: "snap_filtro = ${1800}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "snap_q",
+        description: "resonancia del filtro del chasquido (con `snap_tipo = \"bp\"`, lo estrecha sin subirlo)",
+        default: Some("0.2"),
+        valid: "0–1",
+        values: &[],
+        template: "snap_q = ${0.2}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "snap_tipo",
+        description: "el filtro del chasquido: `hp` (paso alto, todo lo de arriba) o `bp` (paso banda, solo alrededor del corte)",
+        default: Some("\"hp\""),
+        valid: "`\"hp\"` o `\"bp\"`",
+        values: &["hp", "bp"],
+        template: "snap_tipo = \"${bp}\"",
+        automate: Auto::No(DISCRETE),
+    },
+    FxParam {
+        name: "ruido",
+        description: "reparto entre el cuerpo y el ruido: 0, solo cuerpo; 1, solo ruido; 0,5, los dos enteros",
+        default: Some("0.5"),
+        valid: "0–1",
+        values: &[],
+        template: "ruido = ${0.5}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "tono_ruido",
+        description: "inclinación del ruido antes de su filtro: -1, oscuro; 0, blanco; 1, brillante",
+        default: Some("0.2"),
+        valid: "-1–1",
+        values: &[],
+        template: "tono_ruido = ${0.2}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "drive",
+        description: "saturación (tanh) de la caja; con `quality = 2`, al doble",
+        default: Some("0.15"),
+        valid: "0–1",
+        values: &[],
+        template: "drive = ${0.15}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "cutoff",
+        description: "corte del paso bajo tras la saturación, en Hz (20000: abierto)",
+        default: Some("20000"),
+        valid: "20–20000",
+        values: &[],
+        template: "cutoff = ${20000}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "level",
+        description: "nivel de salida",
+        default: Some("1"),
+        valid: "0–1",
+        values: &[],
+        template: "level = ${0.8}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "pan",
+        description: "pan (potencia constante)",
+        default: Some("0"),
+        valid: "-1–1",
+        values: &[],
+        template: "pan = ${0}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "glide",
+        description: "lo que tarda un golpe ligado (`/`) en llegar a su nota, en ms",
+        default: Some("60"),
+        valid: "0–1000",
+        values: &[],
+        template: "glide = ${60}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "choke",
+        description: "el fundido del golpe que suena cuando llega otro (y, en el charles, del abierto cuando llega un cerrado), en ms",
+        default: Some("1.5"),
+        valid: "0.5–20",
+        values: &[],
+        template: "choke = ${1.5}",
+        automate: Auto::No(PERC_CHOKE),
+    },
+    FxParam {
+        name: "quality",
+        description: "sobremuestreo de los osciladores, el ruido, sus filtros y la saturación: 2 al doble (pliega menos), 1 a la frecuencia del motor (más barato)",
+        default: Some("2"),
+        valid: "1–2",
+        values: &[],
+        template: "quality = ${1}",
+        automate: Auto::No(STRUCTURE),
+    },
+    FxParam {
+        name: "variacion",
+        description: "cuánto cambia cada golpe (0: todos iguales, bit a bit; 1: el ruido, ±0,3 semitonos, ±25 % el decay, ±20 % el nivel y ±0,3 octavas los filtros del ruido), con una secuencia que sale de `seed`: la misma en cada ejecución",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "variacion = ${0.3}",
+        automate: Auto::No(PERC_VARIATION),
+    },
+    FxParam {
+        name: "seed",
+        description: "semilla del ruido (cada golpe usa la misma sin `variacion`) y de la secuencia de la variación; sin ella, una sacada del nombre de la pista",
+        default: Some("del nombre"),
+        valid: "entero de 0 en adelante",
+        values: &[],
+        template: "seed = ${1}",
+        automate: Auto::No(SEED),
+    },
+];
+
+/// Parámetros de `hat{ ... }` (los de `engine::synth::hat::PARAMS`).
+pub const HAT_PARAMS: &[FxParam] = &[
+    FxParam {
+        name: "preset",
+        description: "un sonido de partida: `metal` (cerrado y metálico, de caja de ritmos), `glitch` (de ruido y muy corto), `abierto` (largo) o `brillante` (saturado); lo demás de la tabla manda sobre él",
+        default: Some("ninguno"),
+        valid: "`\"metal\"`, `\"glitch\"`, `\"abierto\"` o `\"brillante\"`",
+        values: &["metal", "glitch", "abierto", "brillante"],
+        template: "preset = \"${metal}\"",
+        automate: Auto::No(DISCRETE),
+    },
+    FxParam {
+        name: "root",
+        description: "la nota con la que suenan sus frecuencias tal cual; cada semitono por encima (`x^3`), todas un semitono más arriba (también los filtros)",
+        default: Some("\"C4\""),
+        valid: "una nota (`\"C3\"`) o un número MIDI (0–127)",
+        values: &[],
+        template: "root = \"${C4}\"",
+        automate: Auto::No(INSTRUMENT),
+    },
+    FxParam {
+        name: "fuente",
+        description: "de dónde sale: `metal` (seis cuadradas inarmónicas), `ruido` (ruido blanco) o `mezcla` (las dos)",
+        default: Some("\"metal\""),
+        valid: "`\"metal\"`, `\"ruido\"` o `\"mezcla\"`",
+        values: &["metal", "ruido", "mezcla"],
+        template: "fuente = \"${ruido}\"",
+        automate: Auto::No(DISCRETE),
+    },
+    FxParam {
+        name: "metal",
+        description: "escala de las seis frecuencias del generador metálico (y, a medias, de los filtros): más, más agudo y más metálico",
+        default: Some("1"),
+        valid: "0.25–4",
+        values: &[],
+        template: "metal = ${1}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "hp",
+        description: "corte del paso alto (24 dB/oct), en Hz: lo que queda por debajo apenas suena",
+        default: Some("7000"),
+        valid: "200–18000",
+        values: &[],
+        template: "hp = ${7000}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "bp",
+        description: "centro del paso banda, en Hz (dónde se concentra el sonido con `brillo` bajo)",
+        default: Some("10000"),
+        valid: "200–16000",
+        values: &[],
+        template: "bp = ${10000}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "q",
+        description: "estrechez del paso banda (más, más «tin»)",
+        default: Some("0.3"),
+        valid: "0–1",
+        values: &[],
+        template: "q = ${0.3}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "brillo",
+        description: "reparto entre lo que sale del paso alto (1: brillante y abierto) y lo que sale además del paso banda (0: centrado)",
+        default: Some("0.5"),
+        valid: "0–1",
+        values: &[],
+        template: "brillo = ${0.5}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "decay",
+        description: "lo que tarda el cerrado en caer 60 dB, en ms",
+        default: Some("45"),
+        valid: "10–2000",
+        values: &[],
+        template: "decay = ${45}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "decay_abierto",
+        description: "lo que tarda el abierto (`x{open}`) en caer 60 dB, en ms",
+        default: Some("400"),
+        valid: "20–5000",
+        values: &[],
+        template: "decay_abierto = ${400}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "ataque",
+        description: "el ataque, en ms (más de 2, un golpe que entra suave)",
+        default: Some("0.3"),
+        valid: "0.05–20",
+        values: &[],
+        template: "ataque = ${0.3}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "curva",
+        description: "forma de la caída: 0, exponencial (cae enseguida y se arrastra); 1, se sostiene y cae al final (un charles «cortado»)",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "curva = ${0}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "drive",
+        description: "saturación (tanh); con `quality = 2`, al doble",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "drive = ${0}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "cutoff",
+        description: "corte del paso bajo tras la saturación, en Hz (20000: abierto)",
+        default: Some("20000"),
+        valid: "20–20000",
+        values: &[],
+        template: "cutoff = ${20000}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "level",
+        description: "nivel de salida",
+        default: Some("1"),
+        valid: "0–1",
+        values: &[],
+        template: "level = ${0.8}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "pan",
+        description: "pan (potencia constante)",
+        default: Some("0"),
+        valid: "-1–1",
+        values: &[],
+        template: "pan = ${0}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "glide",
+        description: "lo que tarda un golpe ligado (`/`) en llegar a su nota, en ms",
+        default: Some("60"),
+        valid: "0–1000",
+        values: &[],
+        template: "glide = ${60}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "choke",
+        description: "el fundido del golpe que suena cuando llega otro (y, en el charles, del abierto cuando llega un cerrado), en ms",
+        default: Some("1.5"),
+        valid: "0.5–20",
+        values: &[],
+        template: "choke = ${1.5}",
+        automate: Auto::No(PERC_CHOKE),
+    },
+    FxParam {
+        name: "quality",
+        description: "sobremuestreo de los osciladores, el ruido, sus filtros y la saturación: 2 al doble (pliega menos), 1 a la frecuencia del motor (más barato)",
+        default: Some("2"),
+        valid: "1–2",
+        values: &[],
+        template: "quality = ${1}",
+        automate: Auto::No(STRUCTURE),
+    },
+    FxParam {
+        name: "variacion",
+        description: "cuánto cambia cada golpe (0: todos iguales, bit a bit; 1: el ruido, ±0,3 semitonos, ±25 % el decay, ±20 % el nivel y ±0,3 octavas los filtros del ruido), con una secuencia que sale de `seed`: la misma en cada ejecución",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "variacion = ${0.3}",
+        automate: Auto::No(PERC_VARIATION),
+    },
+    FxParam {
+        name: "seed",
+        description: "semilla del ruido (cada golpe usa la misma sin `variacion`) y de la secuencia de la variación; sin ella, una sacada del nombre de la pista",
+        default: Some("del nombre"),
+        valid: "entero de 0 en adelante",
+        values: &[],
+        template: "seed = ${1}",
+        automate: Auto::No(SEED),
+    },
+];
+
+/// Parámetros de `clap{ ... }` (los de `engine::synth::clap::PARAMS`).
+pub const CLAP_PARAMS: &[FxParam] = &[
+    FxParam {
+        name: "preset",
+        description: "un sonido de partida: `clasica` (cuatro ráfagas y cola media), `seca` (sin cola), `sala` (cola larga) o `dist` (saturadas); lo demás de la tabla manda sobre él",
+        default: Some("ninguno"),
+        valid: "`\"clasica\"`, `\"seca\"`, `\"sala\"` o `\"dist\"`",
+        values: &["clasica", "seca", "sala", "dist"],
+        template: "preset = \"${clasica}\"",
+        automate: Auto::No(DISCRETE),
+    },
+    FxParam {
+        name: "root",
+        description: "la nota con la que el paso banda está en `bp`; cada semitono por encima (`x^3`), un semitono más arriba",
+        default: Some("\"C4\""),
+        valid: "una nota (`\"C3\"`) o un número MIDI (0–127)",
+        values: &[],
+        template: "root = \"${C4}\"",
+        automate: Auto::No(INSTRUMENT),
+    },
+    FxParam {
+        name: "rafagas",
+        description: "cuántas ráfagas de ruido (la última es la cola)",
+        default: Some("4"),
+        valid: "1–8",
+        values: &[],
+        template: "rafagas = ${4}",
+        automate: Auto::PerHit,
+    },
+    FxParam {
+        name: "separacion",
+        description: "cada cuántos ms empieza una ráfaga",
+        default: Some("10"),
+        valid: "1–40",
+        values: &[],
+        template: "separacion = ${10}",
+        automate: Auto::PerHit,
+    },
+    FxParam {
+        name: "decay",
+        description: "lo que tarda la cola en caer 60 dB, en ms",
+        default: Some("220"),
+        valid: "10–2000",
+        values: &[],
+        template: "decay = ${220}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "bp",
+        description: "centro del paso banda, en Hz (alrededor de 1 kHz, unas palmas; más arriba, un chasquido)",
+        default: Some("1100"),
+        valid: "200–16000",
+        values: &[],
+        template: "bp = ${1100}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "q",
+        description: "estrechez del paso banda",
+        default: Some("0.45"),
+        valid: "0–1",
+        values: &[],
+        template: "q = ${0.45}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "drive",
+        description: "saturación (tanh); con `quality = 2`, al doble",
+        default: Some("0.1"),
+        valid: "0–1",
+        values: &[],
+        template: "drive = ${0.1}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "cutoff",
+        description: "corte del paso bajo tras la saturación, en Hz (20000: abierto)",
+        default: Some("20000"),
+        valid: "20–20000",
+        values: &[],
+        template: "cutoff = ${20000}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "level",
+        description: "nivel de salida",
+        default: Some("1"),
+        valid: "0–1",
+        values: &[],
+        template: "level = ${0.8}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "pan",
+        description: "pan (potencia constante)",
+        default: Some("0"),
+        valid: "-1–1",
+        values: &[],
+        template: "pan = ${0}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "glide",
+        description: "lo que tarda un golpe ligado (`/`) en llegar a su nota, en ms",
+        default: Some("60"),
+        valid: "0–1000",
+        values: &[],
+        template: "glide = ${60}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "choke",
+        description: "el fundido del golpe que suena cuando llega otro (y, en el charles, del abierto cuando llega un cerrado), en ms",
+        default: Some("1.5"),
+        valid: "0.5–20",
+        values: &[],
+        template: "choke = ${1.5}",
+        automate: Auto::No(PERC_CHOKE),
+    },
+    FxParam {
+        name: "quality",
+        description: "sobremuestreo de los osciladores, el ruido, sus filtros y la saturación: 2 al doble (pliega menos), 1 a la frecuencia del motor (más barato)",
+        default: Some("2"),
+        valid: "1–2",
+        values: &[],
+        template: "quality = ${1}",
+        automate: Auto::No(STRUCTURE),
+    },
+    FxParam {
+        name: "variacion",
+        description: "cuánto cambia cada golpe (0: todos iguales, bit a bit; 1: el ruido, ±0,3 semitonos, ±25 % el decay, ±20 % el nivel y ±0,3 octavas los filtros del ruido), con una secuencia que sale de `seed`: la misma en cada ejecución",
+        default: Some("0"),
+        valid: "0–1",
+        values: &[],
+        template: "variacion = ${0.3}",
+        automate: Auto::No(PERC_VARIATION),
+    },
+    FxParam {
+        name: "seed",
+        description: "semilla del ruido (cada golpe usa la misma sin `variacion`) y de la secuencia de la variación; sin ella, una sacada del nombre de la pista",
+        default: Some("del nombre"),
+        valid: "entero de 0 en adelante",
+        values: &[],
+        template: "seed = ${1}",
+        automate: Auto::No(SEED),
+    },
+];
+
+/// Parámetros de `tom{ ... }`: los del bombo con los valores de un tom
+/// (los de `engine::synth::tom::PARAMS`).
+pub const TOM_PARAMS: &[FxParam] = &[
+    FxParam {
+        name: "preset",
+        description: "un sonido de partida: `grave` (tom de pie), `medio` (el de por defecto), `agudo` (casi un timbal) o `electro` (el «piuu» de las cajas de ritmos); lo demás de la tabla manda sobre él",
+        default: Some("ninguno"),
+        valid: "`\"grave\"`, `\"medio\"`, `\"agudo\"` o `\"electro\"`",
+        values: &["grave", "medio", "agudo", "electro"],
+        template: "preset = \"${grave}\"",
+        automate: Auto::No(DISCRETE),
+    },
+    FxParam {
+        name: "root",
+        description: "la nota final del golpe con 0 semitonos (`melody` sin octava toca en la suya); un paso con pitch (`x^5`) la sube",
+        default: Some("\"A2\""),
+        valid: "una nota (`\"C1\"`) o un número MIDI (0–127)",
+        values: &[],
+        template: "root = \"${C1}\"",
+        automate: Auto::No(INSTRUMENT),
+    },
+    FxParam {
+        name: "sweep",
+        description: "frecuencia donde empieza el barrido de pitch de cada golpe, en Hz (de 150 a 400, un golpe con pegada; igual a la nota, sin barrido)",
+        default: Some("190"),
+        valid: "20–2000",
+        values: &[],
+        template: "sweep = ${250}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "sweep_t",
+        description: "lo que tarda el barrido en llegar a la nota, en ms (corto, un golpe seco; largo, un «piuu»)",
+        default: Some("70"),
+        valid: "1–1000",
+        values: &[],
+        template: "sweep_t = ${40}",
+        automate: Auto::PerHit,
+    },
+    FxParam {
+        name: "sweep_curve",
+        description: "curva del barrido: 0 recta; 1, cae casi todo al principio (más pegada, menos «piuu»)",
+        default: Some("0.4"),
+        valid: "0–1",
+        values: &[],
+        template: "sweep_curve = ${0.6}",
+        automate: Auto::PerHit,
+    },
+    FxParam {
+        name: "decay",
+        description: "lo que tarda el volumen en caer 60 dB tras la cola, en ms",
+        default: Some("380"),
+        valid: "10–5000",
+        values: &[],
+        template: "decay = ${320}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "tail",
+        description: "lo que se sostiene el volumen entero antes del decay, en ms (un tom largo de sub); soltar la tecla en vivo la acaba",
+        default: Some("0"),
+        valid: "0–5000",
+        values: &[],
+        template: "tail = ${100}",
+        automate: Auto::PerHit,
+    },
+    FxParam {
+        name: "click",
+        description: "nivel del click del ataque (ruido filtrado muy corto)",
+        default: Some("0.12"),
+        valid: "0–1",
+        values: &[],
+        template: "click = ${0.5}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "click_t",
+        description: "lo que dura el click, en ms",
+        default: Some("3"),
+        valid: "1–8",
+        values: &[],
+        template: "click_t = ${3}",
+        automate: Auto::PerHit,
+    },
+    FxParam {
+        name: "click_tone",
+        description: "centro del paso banda del click, en Hz (grave, un «toc»; agudo, un «tic»)",
+        default: Some("2500"),
+        valid: "200–16000",
+        values: &[],
+        template: "click_tone = ${3500}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "body",
+        description: "mezcla del seno con una triangular en fase: más cuerpo (armónicos impares) sin perder el arranque en el cero",
+        default: Some("0.2"),
+        valid: "0–1",
+        values: &[],
+        template: "body = ${0.3}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "drive",
+        description: "saturación (tanh) del golpe y el click; con `quality = 2`, al doble de la frecuencia",
+        default: Some("0.1"),
+        valid: "0–1",
+        values: &[],
+        template: "drive = ${0.4}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "cutoff",
+        description: "corte del paso bajo (12 dB/oct, sin resonancia) tras la saturación, en Hz (20000: abierto)",
+        default: Some("12000"),
+        valid: "20–20000",
+        values: &[],
+        template: "cutoff = ${4000}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "level",
+        description: "nivel de salida del tom",
+        default: Some("1"),
+        valid: "0–1",
+        values: &[],
+        template: "level = ${0.8}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "pan",
+        description: "pan del tom (potencia constante)",
+        default: Some("0"),
+        valid: "-1–1",
+        values: &[],
+        template: "pan = ${0}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "glide",
+        description: "lo que tarda un golpe ligado (`/`) en llegar a su nota, en ms",
+        default: Some("60"),
+        valid: "0–1000",
+        values: &[],
+        template: "glide = ${60}",
+        automate: Auto::Smooth,
+    },
+    FxParam {
+        name: "phase",
+        description: "fase en que empieza cada golpe, en grados (0, el cruce por cero subiendo: sin clic; 90, el pico: un golpe más seco con algo de clic)",
+        default: Some("0"),
+        valid: "0–360",
+        values: &[],
+        template: "phase = ${0}",
+        automate: Auto::No(KICK_PHASE),
+    },
+    FxParam {
+        name: "choke",
+        description: "el fundido del golpe que suena cuando llega otro, en ms (corto, sin clic)",
+        default: Some("1.5"),
+        valid: "0.5–20",
+        values: &[],
+        template: "choke = ${1.5}",
+        automate: Auto::No(KICK_CHOKE),
+    },
+    FxParam {
+        name: "quality",
+        description: "sobremuestreo del oscilador, el click y la saturación: 2 al doble (pliega menos con mucho `drive`), 1 a la frecuencia del motor (más barato)",
+        default: Some("2"),
+        valid: "1–2",
+        values: &[],
+        template: "quality = ${1}",
+        automate: Auto::No(STRUCTURE),
+    },
+    FxParam {
+        name: "seed",
+        description: "semilla del ruido del click (cada golpe usa la misma); sin ella, una sacada del nombre de la pista",
+        default: Some("del nombre"),
+        valid: "entero de 0 en adelante",
+        values: &[],
+        template: "seed = ${1}",
+        automate: Auto::No(SEED),
+    },
+];
+
+/// Las claves de la caja, el charles y las palmas que también valen en
+/// las llaves de un paso (`x{snap=1,snap_decay=40}`, `x{open}`): mandan
+/// sobre las del instrumento en ese golpe. `open` es el charles abierto;
+/// `{lp=...}` o `{cutoff=...}`, su paso bajo; `{hp=...}`, el paso alto
+/// del charles. Cada clave va al mismo parámetro del núcleo en los tres.
+pub const DRUM_STEP_KEYS: &[&str] = &[
+    "open",
+    "caida",
+    "caida_t",
+    "cuerpo",
+    "cuerpo_decay",
+    "ratio",
+    "cuerpo2",
+    "snap",
+    "snap_decay",
+    "snap_filtro",
+    "snap_q",
+    "ruido",
+    "tono_ruido",
+    "metal",
+    "hp",
+    "bp",
+    "q",
+    "brillo",
+    "decay",
+    "decay_abierto",
+    "ataque",
+    "curva",
+    "rafagas",
+    "separacion",
+    "cutoff",
+];
+
 /// Parámetros de `fm{ ... }` (los rangos y los valores por defecto de
 /// los numéricos son los de `engine::synth::fm::PARAMS`; un test lo
 /// comprueba): los globales, `ops` y los de cada operador también planos
@@ -5820,6 +6717,34 @@ pub const SYNTHS: &[Effect] = &[
         summary: "Síntesis FM: operadores seno que se modulan la fase, con realimentación, polifónico.",
         params: FM_PARAMS,
         template: "{ preset = \"${piano_e}\" }",
+    },
+    Effect {
+        name: "snare",
+        aliases: &[],
+        summary: "Caja: dos senos con caída de pitch y un chasquido de ruido filtrado, mono con choke.",
+        params: SNARE_PARAMS,
+        template: "{ cuerpo = ${0.6}, snap = ${0.8}, snap_decay = ${90}, drive = ${0.3} }",
+    },
+    Effect {
+        name: "hat",
+        aliases: &[],
+        summary: "Charles: seis cuadradas inarmónicas (o ruido) por un paso alto y un paso banda, cerrado y abierto con choke.",
+        params: HAT_PARAMS,
+        template: "{ decay = ${40}, decay_abierto = ${300}, metal = ${1} }",
+    },
+    Effect {
+        name: "clap",
+        aliases: &[],
+        summary: "Palmas: ráfagas de ruido muy cortas por un paso banda y una cola, mono.",
+        params: CLAP_PARAMS,
+        template: "{ rafagas = ${4}, separacion = ${10}, decay = ${220} }",
+    },
+    Effect {
+        name: "tom",
+        aliases: &[],
+        summary: "Tom: la voz del bombo más arriba, con su barrido, cola y click.",
+        params: TOM_PARAMS,
+        template: "{ preset = \"${medio}\" }",
     },
 ];
 
@@ -7197,6 +8122,10 @@ pub const PARAM_TABLES: &[&[FxParam]] = &[
     SUBHARM_PARAMS,
     SH101_PARAMS,
     KICK_PARAMS,
+    SNARE_PARAMS,
+    HAT_PARAMS,
+    CLAP_PARAMS,
+    TOM_PARAMS,
     FM_PARAMS,
     FM_OP_PARAMS,
     ARP_PARAMS,
@@ -7224,6 +8153,7 @@ pub fn param_names() -> impl Iterator<Item = &'static str> {
         .chain(lists)
         .flat_map(|t| t.iter().map(|p| p.name))
         .chain(KICK_STEP_KEYS.iter().copied())
+        .chain(DRUM_STEP_KEYS.iter().copied())
         .chain(STEP_SHAPE_KEYS.iter().copied())
 }
 

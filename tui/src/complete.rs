@@ -1395,7 +1395,9 @@ mod tests {
         let c = at(&format!("{SONG}local b = synth(\"|")).unwrap();
         assert_eq!(
             labels(&c),
-            ["acid", "sub", "subharm", "sh101", "kick", "fm"]
+            [
+                "acid", "sub", "subharm", "sh101", "kick", "fm", "snare", "hat", "clap", "tom"
+            ]
         );
         let c = at(&format!("{SONG}local b = synth(\"sub\", {{ wave = \"|")).unwrap();
         assert_eq!(labels(&c), ["sine", "triangle"]);

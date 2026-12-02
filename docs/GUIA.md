@@ -120,6 +120,11 @@ la sección 4 (con sus parámetros, rangos y un ejemplo cada una).
 - `kick{...}`, un bombo sintetizado: un seno con barrido de pitch, click,
   saturación sin aliasing audible y paso bajo; mono, cada golpe igual que
   el anterior y sin clics al cortarlo, con cuatro sonidos de partida.
+- `snare{...}`, `hat{...}`, `clap{...}` y `tom{...}`, percusión sintética
+  para breakcore e IDM: caja con caída de pitch y chasquido, charles
+  metálico o de ruido con abierto y cerrado que se cortan, palmas y tom;
+  cada golpe igual o con `variacion` determinista, y redobles con rampa
+  por paso (`xr8{vol=0.3..1,pitch=0..7}`).
 - Texturas con granos y congelar un instante (`pista:grains`,
   `pista:freeze`).
 - Ver dónde se pisan las pistas en frecuencia y que el EQ sugerido se
@@ -3452,6 +3457,37 @@ pista. En un **instrumento** o una pista con **granos** no hay voces de
 corte, así que un efecto de paso da error con la línea (usa los de la
 pista).
 
+**Redobles con rampa (`a..b`).** Un paso con `rN` se divide en N golpes (de 2 a 16), cada uno en su sitio
+exacto del compás. Con `a..b` en sus llaves, cada golpe toma su parte del
+camino de `a` (el primero) a `b` (el último), en línea recta:
+`xr8{vol=0.3..1}` es un redoble que crece; `xr8{vol=1..0.2,pitch=0..+7}`
+se apaga mientras sube una quinta.
+
+- `vol=a..b` multiplica el volumen del paso (de 0 a 4).
+- `pitch=a..b` suma semitonos a los del paso (el total, de -36 a 36). En
+  un corte se lee más deprisa (también más corto); en un synth, la nota.
+- En un bombo o un tom, las llaves de su golpe (`decay`, `sweep`,
+  `sweep_t`, `tail`, `click`, `lp`); en la caja, el charles y las palmas,
+  las suyas (`snap_decay`, `caida`, `decay`, `decay_abierto`, `metal`,
+  `hp`...); en un FM, `lp`. Cuatro como mucho, más `vol` y `pitch`.
+
+```lua
+bpm(172)
+local hh = hat{ preset = "metal" }
+track("charles", hh)
+  :steps("x x x x  x x x x  x x x x  xr16{vol=0.2..1,pitch=0..12,decay=10..60} . . .")
+local sd = snare{ preset = "breakcore" }
+track("caja", sd)
+  :steps(". . . .  x . . .  . . . .  x . xr4{snap_decay=20..200} .")
+```
+
+Lo fijo de las mismas llaves queda debajo (`x{open}r4{decay_abierto=50..400}`
+es un redoble abierto que se alarga). Todo se calcula al cargar; sin `a..b`,
+un `rN` suena como siempre. Error con la línea si falta el `rN`, si el valor
+se sale de su rango o si la clave no es de ese instrumento; `a..b` no vale
+en los efectos por paso (para ellos, `{lp=200>4000}`, la rampa dentro del
+golpe).
+
 **`~` (corte por paso).** Necesita un filtro en la pista
 (`:fx("lowpass", { cutoff = 3000 })`): `"1~300 . 2 .  1 . 2~8000 ."` cierra
 el filtro en el primer golpe y lo abre del todo en la segunda caja. Mueve
@@ -4012,6 +4048,10 @@ track("drums", amen)
 | `synth("sh101")` | `saw` (continuo), `pulse` (continuo), `pw` (continuo), `pwm_amt` (continuo), `noise` (continuo), `cutoff` (continuo), `res` (continuo), `env_amt` (continuo), `kbd` (continuo), `res_comp` (continuo), `glide` (continuo), `lfo_rate` (continuo), `lfo_pitch` (continuo), `lfo_filter` (continuo), `drift` (continuo), `sub` (continuo), `sub_pan` (continuo), `sub_drive` (continuo) |
 | `synth("kick")` | `sweep` (continuo), `sweep_t` (por golpe), `sweep_curve` (por golpe), `decay` (continuo), `tail` (por golpe), `click` (continuo), `click_t` (por golpe), `click_tone` (continuo), `body` (continuo), `drive` (continuo), `cutoff` (continuo), `level` (continuo), `pan` (continuo), `glide` (continuo) |
 | `synth("fm")` | `level` (continuo), `pan` (continuo), `fb` (continuo), `cutoff` (continuo), `glide` (continuo), `vib_hz` (continuo), `vib_prof` (continuo), `fino1` (continuo), `nivel1` (continuo), `fino2` (continuo), `nivel2` (continuo), `fino3` (continuo), `nivel3` (continuo), `fino4` (continuo), `nivel4` (continuo) |
+| `synth("snare")` | `caida` (continuo), `caida_t` (por golpe), `cuerpo` (continuo), `cuerpo_decay` (continuo), `ratio` (continuo), `cuerpo2` (continuo), `snap` (continuo), `snap_decay` (continuo), `snap_filtro` (continuo), `snap_q` (continuo), `ruido` (continuo), `tono_ruido` (continuo), `drive` (continuo), `cutoff` (continuo), `level` (continuo), `pan` (continuo), `glide` (continuo) |
+| `synth("hat")` | `metal` (continuo), `hp` (continuo), `bp` (continuo), `q` (continuo), `brillo` (continuo), `decay` (continuo), `decay_abierto` (continuo), `ataque` (continuo), `curva` (continuo), `drive` (continuo), `cutoff` (continuo), `level` (continuo), `pan` (continuo), `glide` (continuo) |
+| `synth("clap")` | `rafagas` (por golpe), `separacion` (por golpe), `decay` (continuo), `bp` (continuo), `q` (continuo), `drive` (continuo), `cutoff` (continuo), `level` (continuo), `pan` (continuo), `glide` (continuo) |
+| `synth("tom")` | `sweep` (continuo), `sweep_t` (por golpe), `sweep_curve` (por golpe), `decay` (continuo), `tail` (por golpe), `click` (continuo), `click_t` (por golpe), `click_tone` (continuo), `body` (continuo), `drive` (continuo), `cutoff` (continuo), `level` (continuo), `pan` (continuo), `glide` (continuo) |
 | `mod (todos)` | `amount` (continuo) |
 | `mod {"ahdsr"}` | `a` (continuo), `h` (continuo), `d` (continuo), `s` (continuo), `r` (continuo) |
 | `mod {"lfo"}` | `rate` (continuo) |
@@ -4077,6 +4117,30 @@ track("drums", amen)
 | `synth("fm")` | `ops`, `vib_ret`, `ratio1`, `fijo1`, `vel1`, `tecla1`, `ratio2`, `fijo2`, `vel2`, `tecla2`, `ratio3`, `fijo3`, `vel3`, `tecla3`, `ratio4`, `fijo4`, `vel4`, `tecla4` | es del sonido del operador y se fija con el sintetizador al cargar; lo que se mueve en el tiempo es su nivel (`nivelN`) y su fino (`finoN`) |
 | `synth("fm")` | `a1`, `d1`, `s1`, `r1`, `a2`, `d2`, `s2`, `r2`, `a3`, `d3`, `s3`, `r3`, `a4`, `d4`, `s4`, `r4` | la envolvente se fija con el sintetizador al cargar; para mover el volumen en el tiempo, el de la pista (`:gain()` con `ramp()` o `lfo()`) |
 | `synth("fm")` | `seed` | es la semilla del azar: entre dos semillas no hay nada continuo |
+| `synth("snare")` | `preset`, `snap_tipo` | elige entre valores con nombre (o sí/no): no hay nada entre uno y otro que recorrer |
+| `synth("snare")` | `root` | cada nota lo lee al nacer y el instrumento se valida entero al cargar; para cambiar la nota, la del paso (`^`) |
+| `synth("snare")` | `choke` | es el fundido del golpe que se corta y se fija con el instrumento al cargar: no suena en el tiempo |
+| `synth("snare")` | `quality` | cambia cuántas cosas suenan, no cómo suenan: entra con el patrón al compás |
+| `synth("snare")` | `variacion` | se fija con el instrumento al cargar: la secuencia de cada golpe sale de la semilla y del número del golpe, no del tiempo |
+| `synth("snare")` | `seed` | es la semilla del azar: entre dos semillas no hay nada continuo |
+| `synth("hat")` | `preset`, `fuente` | elige entre valores con nombre (o sí/no): no hay nada entre uno y otro que recorrer |
+| `synth("hat")` | `root` | cada nota lo lee al nacer y el instrumento se valida entero al cargar; para cambiar la nota, la del paso (`^`) |
+| `synth("hat")` | `choke` | es el fundido del golpe que se corta y se fija con el instrumento al cargar: no suena en el tiempo |
+| `synth("hat")` | `quality` | cambia cuántas cosas suenan, no cómo suenan: entra con el patrón al compás |
+| `synth("hat")` | `variacion` | se fija con el instrumento al cargar: la secuencia de cada golpe sale de la semilla y del número del golpe, no del tiempo |
+| `synth("hat")` | `seed` | es la semilla del azar: entre dos semillas no hay nada continuo |
+| `synth("clap")` | `preset` | elige entre valores con nombre (o sí/no): no hay nada entre uno y otro que recorrer |
+| `synth("clap")` | `root` | cada nota lo lee al nacer y el instrumento se valida entero al cargar; para cambiar la nota, la del paso (`^`) |
+| `synth("clap")` | `choke` | es el fundido del golpe que se corta y se fija con el instrumento al cargar: no suena en el tiempo |
+| `synth("clap")` | `quality` | cambia cuántas cosas suenan, no cómo suenan: entra con el patrón al compás |
+| `synth("clap")` | `variacion` | se fija con el instrumento al cargar: la secuencia de cada golpe sale de la semilla y del número del golpe, no del tiempo |
+| `synth("clap")` | `seed` | es la semilla del azar: entre dos semillas no hay nada continuo |
+| `synth("tom")` | `preset` | elige entre valores con nombre (o sí/no): no hay nada entre uno y otro que recorrer |
+| `synth("tom")` | `root` | cada nota lo lee al nacer y el instrumento se valida entero al cargar; para cambiar la nota, la del paso (`^`) |
+| `synth("tom")` | `phase` | es dónde empieza la onda de cada golpe y se fija con el bombo al cargar; para un golpe distinto, otro `kick{...}` en otra sección |
+| `synth("tom")` | `choke` | es el fundido del golpe que se corta y se fija con el bombo al cargar: no suena en el tiempo |
+| `synth("tom")` | `quality` | cambia cuántas cosas suenan, no cómo suenan: entra con el patrón al compás |
+| `synth("tom")` | `seed` | es la semilla del azar: entre dos semillas no hay nada continuo |
 | `sample` | `trim`, `normalize`, `fade_in`, `fade_out` | se aplica al cargar, en el hilo de control (el sample o el bucle se preparan una vez): no suena en el tiempo |
 | `mod (todos)` | `op`, `bipolar`, `bypass` | elige entre valores con nombre (o sí/no): no hay nada entre uno y otro que recorrer |
 | `mod {"ahdsr"}` | `curve_a`, `curve_d`, `curve_r` | es la forma de un tramo o una opción del dispositivo: se lee al nacer cada golpe |
@@ -4518,6 +4582,87 @@ Un instrumento sintetizado, sin sample: osciladores, filtro y envolventes. Se to
 |  | `vel4` | operador 4: sensibilidad a la velocidad (0, igual siempre; 1, el nivel la sigue: en un modulador, más brillo al tocar fuerte) | `0` | 0–1 |
 |  | `tecla4` | operador 4: seguimiento de teclado del nivel (con 1, la mitad por octava por encima de C4: las agudas, menos brillantes) | `0` | 0–1 |
 |  | `seed` | no cambia el sonido (los operadores empiezan en fase 0): está por coherencia con los demás synths | `del nombre` | entero de 0 en adelante |
+| `"snare"` | `preset` | un sonido de partida: `breakcore` (seca y corta, mucho chasquido), `idm` (con caída de tono marcada), `larga` (ruido largo y brillante) o `dist` (saturada); lo demás de la tabla manda sobre él | `ninguno` | `"breakcore"`, `"idm"`, `"larga"` o `"dist"` |
+|  | `root` | la nota del cuerpo (el primer seno) con 0 semitonos; un paso con pitch (`x^3`) la sube | `"F#3"` | una nota (`"C3"`) o un número MIDI (0–127) |
+|  | `caida` | lo que cae el pitch del cuerpo al golpear, en semitonos (0: sin caída; 2-5, el golpe de una caja; 12 o más, un «pew») | `3` | 0–24 |
+|  | `caida_t` | lo que tarda la caída en llegar a la nota, en ms | `25` | 1–200 |
+|  | `cuerpo` | nivel del cuerpo (los dos senos) | `0.7` | 0–1 |
+|  | `cuerpo_decay` | lo que tarda el cuerpo en caer 60 dB, en ms (el segundo seno cae en el 60 % de esto) | `110` | 10–2000 |
+|  | `ratio` | frecuencia del segundo seno frente al primero (1,6: el de una caja de ritmos; 2,3, más hueco) | `1.6` | 1–4 |
+|  | `cuerpo2` | nivel del segundo seno frente al primero | `0.5` | 0–1 |
+|  | `snap` | nivel del chasquido (el ruido filtrado) | `0.8` | 0–1 |
+|  | `snap_decay` | lo que tarda el chasquido en caer 60 dB, en ms (corto, seca; largo, una caja de sala) | `130` | 5–2000 |
+|  | `snap_filtro` | corte del filtro del chasquido, en Hz (grave, «de papel»; agudo, brillante) | `1800` | 200–16000 |
+|  | `snap_q` | resonancia del filtro del chasquido (con `snap_tipo = "bp"`, lo estrecha sin subirlo) | `0.2` | 0–1 |
+|  | `snap_tipo` | el filtro del chasquido: `hp` (paso alto, todo lo de arriba) o `bp` (paso banda, solo alrededor del corte) | `"hp"` | `"hp"` o `"bp"` |
+|  | `ruido` | reparto entre el cuerpo y el ruido: 0, solo cuerpo; 1, solo ruido; 0,5, los dos enteros | `0.5` | 0–1 |
+|  | `tono_ruido` | inclinación del ruido antes de su filtro: -1, oscuro; 0, blanco; 1, brillante | `0.2` | -1–1 |
+|  | `drive` | saturación (tanh) de la caja; con `quality = 2`, al doble | `0.15` | 0–1 |
+|  | `cutoff` | corte del paso bajo tras la saturación, en Hz (20000: abierto) | `20000` | 20–20000 |
+|  | `level` | nivel de salida | `1` | 0–1 |
+|  | `pan` | pan (potencia constante) | `0` | -1–1 |
+|  | `glide` | lo que tarda un golpe ligado (`/`) en llegar a su nota, en ms | `60` | 0–1000 |
+|  | `choke` | el fundido del golpe que suena cuando llega otro (y, en el charles, del abierto cuando llega un cerrado), en ms | `1.5` | 0.5–20 |
+|  | `quality` | sobremuestreo de los osciladores, el ruido, sus filtros y la saturación: 2 al doble (pliega menos), 1 a la frecuencia del motor (más barato) | `2` | 1–2 |
+|  | `variacion` | cuánto cambia cada golpe (0: todos iguales, bit a bit; 1: el ruido, ±0,3 semitonos, ±25 % el decay, ±20 % el nivel y ±0,3 octavas los filtros del ruido), con una secuencia que sale de `seed`: la misma en cada ejecución | `0` | 0–1 |
+|  | `seed` | semilla del ruido (cada golpe usa la misma sin `variacion`) y de la secuencia de la variación; sin ella, una sacada del nombre de la pista | `del nombre` | entero de 0 en adelante |
+| `"hat"` | `preset` | un sonido de partida: `metal` (cerrado y metálico, de caja de ritmos), `glitch` (de ruido y muy corto), `abierto` (largo) o `brillante` (saturado); lo demás de la tabla manda sobre él | `ninguno` | `"metal"`, `"glitch"`, `"abierto"` o `"brillante"` |
+|  | `root` | la nota con la que suenan sus frecuencias tal cual; cada semitono por encima (`x^3`), todas un semitono más arriba (también los filtros) | `"C4"` | una nota (`"C3"`) o un número MIDI (0–127) |
+|  | `fuente` | de dónde sale: `metal` (seis cuadradas inarmónicas), `ruido` (ruido blanco) o `mezcla` (las dos) | `"metal"` | `"metal"`, `"ruido"` o `"mezcla"` |
+|  | `metal` | escala de las seis frecuencias del generador metálico (y, a medias, de los filtros): más, más agudo y más metálico | `1` | 0.25–4 |
+|  | `hp` | corte del paso alto (24 dB/oct), en Hz: lo que queda por debajo apenas suena | `7000` | 200–18000 |
+|  | `bp` | centro del paso banda, en Hz (dónde se concentra el sonido con `brillo` bajo) | `10000` | 200–16000 |
+|  | `q` | estrechez del paso banda (más, más «tin») | `0.3` | 0–1 |
+|  | `brillo` | reparto entre lo que sale del paso alto (1: brillante y abierto) y lo que sale además del paso banda (0: centrado) | `0.5` | 0–1 |
+|  | `decay` | lo que tarda el cerrado en caer 60 dB, en ms | `45` | 10–2000 |
+|  | `decay_abierto` | lo que tarda el abierto (`x{open}`) en caer 60 dB, en ms | `400` | 20–5000 |
+|  | `ataque` | el ataque, en ms (más de 2, un golpe que entra suave) | `0.3` | 0.05–20 |
+|  | `curva` | forma de la caída: 0, exponencial (cae enseguida y se arrastra); 1, se sostiene y cae al final (un charles «cortado») | `0` | 0–1 |
+|  | `drive` | saturación (tanh); con `quality = 2`, al doble | `0` | 0–1 |
+|  | `cutoff` | corte del paso bajo tras la saturación, en Hz (20000: abierto) | `20000` | 20–20000 |
+|  | `level` | nivel de salida | `1` | 0–1 |
+|  | `pan` | pan (potencia constante) | `0` | -1–1 |
+|  | `glide` | lo que tarda un golpe ligado (`/`) en llegar a su nota, en ms | `60` | 0–1000 |
+|  | `choke` | el fundido del golpe que suena cuando llega otro (y, en el charles, del abierto cuando llega un cerrado), en ms | `1.5` | 0.5–20 |
+|  | `quality` | sobremuestreo de los osciladores, el ruido, sus filtros y la saturación: 2 al doble (pliega menos), 1 a la frecuencia del motor (más barato) | `2` | 1–2 |
+|  | `variacion` | cuánto cambia cada golpe (0: todos iguales, bit a bit; 1: el ruido, ±0,3 semitonos, ±25 % el decay, ±20 % el nivel y ±0,3 octavas los filtros del ruido), con una secuencia que sale de `seed`: la misma en cada ejecución | `0` | 0–1 |
+|  | `seed` | semilla del ruido (cada golpe usa la misma sin `variacion`) y de la secuencia de la variación; sin ella, una sacada del nombre de la pista | `del nombre` | entero de 0 en adelante |
+| `"clap"` | `preset` | un sonido de partida: `clasica` (cuatro ráfagas y cola media), `seca` (sin cola), `sala` (cola larga) o `dist` (saturadas); lo demás de la tabla manda sobre él | `ninguno` | `"clasica"`, `"seca"`, `"sala"` o `"dist"` |
+|  | `root` | la nota con la que el paso banda está en `bp`; cada semitono por encima (`x^3`), un semitono más arriba | `"C4"` | una nota (`"C3"`) o un número MIDI (0–127) |
+|  | `rafagas` | cuántas ráfagas de ruido (la última es la cola) | `4` | 1–8 |
+|  | `separacion` | cada cuántos ms empieza una ráfaga | `10` | 1–40 |
+|  | `decay` | lo que tarda la cola en caer 60 dB, en ms | `220` | 10–2000 |
+|  | `bp` | centro del paso banda, en Hz (alrededor de 1 kHz, unas palmas; más arriba, un chasquido) | `1100` | 200–16000 |
+|  | `q` | estrechez del paso banda | `0.45` | 0–1 |
+|  | `drive` | saturación (tanh); con `quality = 2`, al doble | `0.1` | 0–1 |
+|  | `cutoff` | corte del paso bajo tras la saturación, en Hz (20000: abierto) | `20000` | 20–20000 |
+|  | `level` | nivel de salida | `1` | 0–1 |
+|  | `pan` | pan (potencia constante) | `0` | -1–1 |
+|  | `glide` | lo que tarda un golpe ligado (`/`) en llegar a su nota, en ms | `60` | 0–1000 |
+|  | `choke` | el fundido del golpe que suena cuando llega otro (y, en el charles, del abierto cuando llega un cerrado), en ms | `1.5` | 0.5–20 |
+|  | `quality` | sobremuestreo de los osciladores, el ruido, sus filtros y la saturación: 2 al doble (pliega menos), 1 a la frecuencia del motor (más barato) | `2` | 1–2 |
+|  | `variacion` | cuánto cambia cada golpe (0: todos iguales, bit a bit; 1: el ruido, ±0,3 semitonos, ±25 % el decay, ±20 % el nivel y ±0,3 octavas los filtros del ruido), con una secuencia que sale de `seed`: la misma en cada ejecución | `0` | 0–1 |
+|  | `seed` | semilla del ruido (cada golpe usa la misma sin `variacion`) y de la secuencia de la variación; sin ella, una sacada del nombre de la pista | `del nombre` | entero de 0 en adelante |
+| `"tom"` | `preset` | un sonido de partida: `grave` (tom de pie), `medio` (el de por defecto), `agudo` (casi un timbal) o `electro` (el «piuu» de las cajas de ritmos); lo demás de la tabla manda sobre él | `ninguno` | `"grave"`, `"medio"`, `"agudo"` o `"electro"` |
+|  | `root` | la nota final del golpe con 0 semitonos (`melody` sin octava toca en la suya); un paso con pitch (`x^5`) la sube | `"A2"` | una nota (`"C1"`) o un número MIDI (0–127) |
+|  | `sweep` | frecuencia donde empieza el barrido de pitch de cada golpe, en Hz (de 150 a 400, un golpe con pegada; igual a la nota, sin barrido) | `190` | 20–2000 |
+|  | `sweep_t` | lo que tarda el barrido en llegar a la nota, en ms (corto, un golpe seco; largo, un «piuu») | `70` | 1–1000 |
+|  | `sweep_curve` | curva del barrido: 0 recta; 1, cae casi todo al principio (más pegada, menos «piuu») | `0.4` | 0–1 |
+|  | `decay` | lo que tarda el volumen en caer 60 dB tras la cola, en ms | `380` | 10–5000 |
+|  | `tail` | lo que se sostiene el volumen entero antes del decay, en ms (un tom largo de sub); soltar la tecla en vivo la acaba | `0` | 0–5000 |
+|  | `click` | nivel del click del ataque (ruido filtrado muy corto) | `0.12` | 0–1 |
+|  | `click_t` | lo que dura el click, en ms | `3` | 1–8 |
+|  | `click_tone` | centro del paso banda del click, en Hz (grave, un «toc»; agudo, un «tic») | `2500` | 200–16000 |
+|  | `body` | mezcla del seno con una triangular en fase: más cuerpo (armónicos impares) sin perder el arranque en el cero | `0.2` | 0–1 |
+|  | `drive` | saturación (tanh) del golpe y el click; con `quality = 2`, al doble de la frecuencia | `0.1` | 0–1 |
+|  | `cutoff` | corte del paso bajo (12 dB/oct, sin resonancia) tras la saturación, en Hz (20000: abierto) | `12000` | 20–20000 |
+|  | `level` | nivel de salida del tom | `1` | 0–1 |
+|  | `pan` | pan del tom (potencia constante) | `0` | -1–1 |
+|  | `glide` | lo que tarda un golpe ligado (`/`) en llegar a su nota, en ms | `60` | 0–1000 |
+|  | `phase` | fase en que empieza cada golpe, en grados (0, el cruce por cero subiendo: sin clic; 90, el pico: un golpe más seco con algo de clic) | `0` | 0–360 |
+|  | `choke` | el fundido del golpe que suena cuando llega otro, en ms (corto, sin clic) | `1.5` | 0.5–20 |
+|  | `quality` | sobremuestreo del oscilador, el click y la saturación: 2 al doble (pliega menos con mucho `drive`), 1 a la frecuencia del motor (más barato) | `2` | 1–2 |
+|  | `seed` | semilla del ruido del click (cada golpe usa la misma); sin ella, una sacada del nombre de la pista | `del nombre` | entero de 0 en adelante |
 
 ```lua
 bpm(130)
@@ -4648,6 +4793,61 @@ Bombo sintetizado, mono y barato: un seno con barrido de pitch, click, saturaci�
 bpm(128)
 local bd = kick{ root = "C1", sweep = 250, sweep_t = 40, decay = 320, click = 0.3, drive = 0.4 }
 track("bombo", bd):steps("x . . .  x . . .  x . . .  x . . x{decay=120}")
+```
+
+### `snare{ opciones }`
+
+Devuelve: instrumento.
+
+Caja sintetizada, mono: dos senos con caída de pitch y un chasquido de ruido filtrado. Lo mismo que `synth("snare", { ... })`. El cuerpo son dos senos: el primero en la nota (`root`, F#3 por defecto, o la del paso) y el segundo a `ratio` veces, con `cuerpo2` de su nivel; los dos empiezan `caida` semitonos más arriba y bajan en `caida_t` ms (el «pew» de la caja IDM con `caida` alta). El cuerpo cae en `cuerpo_decay` ms y pesa `cuerpo`. Encima, el chasquido: ruido blanco inclinado con `tono_ruido` (-1 oscuro, 1 brillante) por un paso alto (`snap_tipo = "hp"`) o un paso banda (`"bp"`) en `snap_filtro` Hz con `snap_q`, a nivel `snap` y que cae en `snap_decay` ms (lo que más cambia el carácter: 40 es seco, 400 es una caja larga de ruido). `ruido` reparte entre cuerpo (0) y chasquido (1). Después, `drive` (con `quality = 2`, al doble), el paso alto contra la continua, `cutoff`, `level` y `pan`. Mono: un golpe corta el anterior con un fundido de `choke` ms; todos los golpes iguales suenan igual salvo con `variacion` (cambios pequeños y deterministas de golpe a golpe, desde `seed`). Por paso, `!`, `@`, `^n`, `rN` y, entre llaves, `{snap=...}`, `{snap_decay=...}`, `{caida=...}`, `{cuerpo_decay=...}`... y `{lp=...}`. `preset`: `"breakcore"`, `"idm"`, `"larga"`, `"dist"`.
+
+- `opciones`: tabla con sus parámetros (ver abajo)
+
+```lua
+bpm(170)
+local sd = snare{ preset = "breakcore", snap_decay = 70, drive = 0.3 }
+track("caja", sd):steps(". . . .  x . . .  . . . .  x . xr4{vol=0.3..1} .")
+```
+
+### `hat{ opciones }`
+
+Devuelve: instrumento.
+
+Charles sintetizado, mono: seis cuadradas inarmónicas o ruido, cerrado y abierto con choke. Lo mismo que `synth("hat", { ... })`. La fuente (`fuente`) son seis cuadradas a frecuencias inarmónicas (`"metal"`), ruido (`"ruido"`) o las dos (`"mezcla"`); `metal` las sube o las baja (0,25 a 4: más metálico y agudo hacia arriba) y la nota (`root`, C4, o la del paso) también. Pasa por un paso alto de 24 dB/oct en `hp` Hz y un paso banda en `bp` Hz con `q`; `brillo` mezcla lo del paso alto (1) con lo del paso banda (0). El golpe sube en `ataque` ms y cae en `decay` ms (cerrado) o en `decay_abierto` ms (abierto, `{open}` en el paso), con la forma `curva` (0 exponencial, 1 más recta y cortada). Mono: un golpe cerrado corta el abierto con un fundido de `choke` ms, como en un charles de verdad; entre pistas, `pista:choke(n)`. Después, `drive`, el paso alto contra la continua, `cutoff`, `level` y `pan`; para reducir bits, `:fx("crush", ...)` de la pista. Por paso, `{open}`, `{decay=...}`, `{decay_abierto=...}`, `{metal=...}`, `{hp=...}`, `{bp=...}`, `{brillo=...}`... `preset`: `"metal"`, `"glitch"`, `"abierto"`, `"brillante"`.
+
+- `opciones`: tabla con sus parámetros (ver abajo)
+
+```lua
+bpm(170)
+local hh = hat{ preset = "metal", decay = 35, decay_abierto = 400 }
+track("charles", hh):steps("x x x{open} x  x x x x  xr8{vol=0.3..1,decay=10..60} . x . x . x{open} .")
+```
+
+### `clap{ opciones }`
+
+Devuelve: instrumento.
+
+Palmas sintetizadas: ráfagas de ruido por un paso banda y una cola. Lo mismo que `synth("clap", { ... })`. `rafagas` golpes cortos de ruido separados `separacion` ms y, tras el último, una cola que cae en `decay` ms; todo por un paso banda en `bp` Hz con `q` (la nota, `root` C4 o la del paso, lo sube o lo baja). `tono_ruido` inclina el ruido. Después, `drive`, `cutoff`, `level` y `pan`; mono, con `choke` y `variacion` como la caja. Por paso, `{rafagas=...}`, `{separacion=...}`, `{decay=...}`, `{bp=...}`, `{q=...}`, `{lp=...}`. `preset`: `"clasica"`, `"seca"`, `"sala"`, `"dist"`.
+
+- `opciones`: tabla con sus parámetros (ver abajo)
+
+```lua
+bpm(128)
+track("palmas", clap{ preset = "clasica" }):steps(". . . .  x . . .  . . . .  x . . .")
+```
+
+### `tom{ opciones }`
+
+Devuelve: instrumento.
+
+Tom sintetizado: la voz del bombo con rangos y sonidos de tom. Lo mismo que `synth("tom", { ... })`: la voz de `kick{...}` (seno con barrido, click, saturación y paso bajo) con los mismos parámetros y valores de partida de tom (`root` A2, barrido más alto y largo, cola más larga). Por paso, las llaves del bombo. `preset`: `"grave"`, `"medio"`, `"agudo"`, `"electro"`.
+
+- `opciones`: tabla con sus parámetros (ver abajo)
+
+```lua
+bpm(170)
+local t = tom{ preset = "medio" }
+track("toms", t):steps(". . . .  . . . .  . . . .  x^7 x^3 x x^-5")
 ```
 
 ### `sample:slice(n | cortes [, opciones])`
@@ -6572,6 +6772,154 @@ x86_64): ocho voces, un 11 %. La envolvente de cada operador, su `ratio`, `fijo`
 `vel` y `tecla` se fijan al cargar; se mueven en el tiempo su `nivel` y su
 `fino`, `fb`, `cutoff`, `level`, `pan`, `glide` y el vibrato. Por nota, solo
 su paso bajo (`{cutoff=800}`; en `steps`, también `{lp=800}`).
+
+### Percusión sintética: caja, charles, palmas y tom
+
+`snare{...}` (caja), `hat{...}` (charles), `clap{...}` (palmas) y
+`tom{...}` son percusión sin samples, para breakcore e IDM. Como el bombo:
+monofónicos (un golpe nuevo corta el que suena con un fundido de `choke`
+ms, sin clic), baratos, y cada golpe empieza desde cero, así que dos golpes
+iguales suenan exactamente igual. Para que no suenen a máquina, `variacion`
+(de 0 a 1) cambia un poco cada golpe (tono, decay, nivel, el ruido y sus
+filtros), siempre igual en cada ejecución: cambia `seed` para otra
+secuencia. Todos admiten `!` (accent), `@` (velocidad), `^n` (la nota) y
+`rN`, y entre llaves lo que cambia de su golpe.
+
+**Breakcore: caja seca y charles con redobles.**
+
+```lua
+-- 37-caja-y-charles.lua
+bpm(172)
+local amen = sample("amen.wav"):slice(8)
+track("drums", amen)
+  :steps("1 . 2 .  3 . 1 2  . 1 3 .  2 . 6 .")
+  :gain(0.45)
+
+-- Caja seca de breakcore: el chasquido cae en 60 ms y algo de drive. El
+-- último paso es un redoble de 8 que crece de 0,3 a 1 y sube 5 semitonos.
+local sd = snare{ preset = "breakcore", snap_decay = 60, drive = 0.3 }
+track("caja", sd)
+  :steps(". . . .  x . . .  . . . .  x . . xr8{vol=0.3..1,pitch=0..5}")
+  :gain(0.7)
+
+-- Charles metálico: cerrados con dos abiertos ({open}) que corta el
+-- siguiente cerrado, y un redoble de 4 cuyo decay se alarga.
+local hh = hat{ preset = "metal", decay = 30, decay_abierto = 350 }
+track("charles", hh)
+  :steps("x x x{open} x  x x x x  x x x{open} x  xr4{decay=10..80} x x x")
+  :gain(0.5)
+```
+
+**IDM: cada golpe distinto.**
+
+```lua
+-- 38-percusion-idm.lua
+bpm(140)
+
+-- Caja IDM: mucha caída de pitch y cada golpe distinto por paso (más
+-- chasquido, más corto, más grave); variacion la mueve un poco en cada
+-- golpe, siempre igual en cada ejecución (seed).
+local sd = snare{ preset = "idm", variacion = 0.3, seed = 7 }
+track("caja", sd)
+  :steps(". . . .  x . . x{snap=1,snap_decay=30}  . x{caida=24,caida_t=60} . .  x^-3 . xr3{cuerpo_decay=20..200} .")
+  :gain(0.5)
+
+-- Charles de ruido corto, con el metal subiendo en una curva y un golpe
+-- abierto y brillante.
+local hh = hat{ preset = "glitch", metal = ramp(0.7, 2, "2 compases") }
+track("charles", hh)
+  :steps("x . x x  . x{hp=9000} x .  x x . x{open,decay_abierto=150}  xr16{vol=0.1..0.8} . . .")
+  :gain(0.45)
+
+-- Palmas y un tom que recorre la escala.
+track("palmas", clap{ preset = "seca" }):steps(". . . .  . . . .  . . . .  x . . ."):gain(0.6)
+track("toms", tom{ preset = "medio" })
+  :steps(". . . .  . . . .  . . x^7 .  x^3 . x x^-5")
+  :gain(0.45)
+```
+
+**La caja** (`snare`; la tabla de [`snare`](#snare-opciones-) tiene los
+rangos). Tiene dos partes que `ruido` reparte (0, solo cuerpo; 1, solo
+ruido; 0,6 por defecto):
+
+- **El cuerpo**: dos senos, en la nota (`root`, F#3, o la del paso) y a
+  `ratio` veces (1,5 por defecto) con `cuerpo2` de nivel; `cuerpo` lo sube
+  o lo baja y `cuerpo_decay` es lo que dura (de 60 a 200 ms, más largo
+  suena a tom). `caida` (semitonos) y `caida_t` (ms) hacen que empiece más
+  agudo y baje: 3 a 7 semitonos en 20 ms dan pegada; 12 a 24 en 50 a 100
+  ms, el «piu» de la caja IDM.
+- **El chasquido**: ruido por un paso alto (`snap_tipo = "hp"`, por
+  defecto; más aire) o un paso banda (`"bp"`; más «tsss» con color) en
+  `snap_filtro` Hz (de 1500 a 5000) con `snap_q` (resonancia, de 0 a 1),
+  a nivel `snap`. `snap_decay` es lo que más cambia el carácter: 30 a 80 ms
+  es una caja seca de breakcore, 150 a 400 una caja larga de ruido.
+  `tono_ruido` lo oscurece (-1) o lo abrillanta (1).
+- **Después**: `drive` (saturación: de 0,3 a 0,6 la endurece, 1 la rompe),
+  `cutoff` (paso bajo), `level`, `pan`.
+
+**El charles** (`hat`; la tabla de [`hat`](#hat-opciones-)):
+
+- **La fuente**: `fuente = "metal"` (seis cuadradas a frecuencias sin
+  relación armónica: el sonido metálico de las cajas de ritmos), `"ruido"`
+  (más suave y «sss») o `"mezcla"`. `metal` (0,25 a 4) las sube y mueve los
+  filtros con ellas: por debajo de 1, más sucio y grave; por encima, más
+  fino y agudo. La nota (`root`, C4, o `x^n`) también las mueve.
+- **Los filtros**: un paso alto de 24 dB/oct en `hp` Hz (de 5000 a 9000;
+  más bajo, más cuerpo y más basto) y un paso banda en `bp` Hz con `q`;
+  `brillo` mezcla el paso alto (1) con el paso banda (0, más apagado y con
+  tono).
+- **El golpe**: `ataque` (ms; 0,1 por defecto, más es un «chh» suave),
+  `decay` (cerrado: de 15 a 60 ms) y `decay_abierto` (con `{open}` en el
+  paso: de 200 a 800 ms). `curva` lo hace más recto y cortado (1) en vez
+  de caer exponencial (0). Un golpe cerrado corta el abierto que suena,
+  como en un charles de verdad. Entre pistas (un abierto en otra pista),
+  `pista:choke(n)` en las dos.
+- **Después**: `drive`, `cutoff`, `level`, `pan`; para reducir bits, el
+  `crush` de la pista (`:fx("crush", { bits = 6 })`).
+
+**Las palmas** (`clap`): `rafagas` golpes de ruido (de 1 a 8; 3 o 4 suenan
+a palmas, 1 a un golpe de ruido) separados `separacion` ms (de 5 a 15) y una
+cola de `decay` ms, todo por un paso banda en `bp` Hz (de 800 a 2000) con
+`q`. **El tom** es el bombo con otros valores de partida: los mismos
+parámetros que [`kick`](#kick-opciones-) y la nota en `root` (A2) o en el
+paso (`x^7`).
+
+**Sonidos de partida** (`preset = "..."`; lo demás de la tabla manda sobre
+él):
+
+| Instrumento | Sonidos |
+|---|---|
+| `snare` | `breakcore` (seca y corta), `idm` (caída de pitch grande), `larga` (ruido largo y brillante), `dist` (saturada) |
+| `hat` | `metal` (cerrado metálico), `glitch` (ruido muy corto), `abierto` (largo), `brillante` (agudo y saturado) |
+| `clap` | `clasica`, `seca`, `sala` (cola larga), `dist` |
+| `tom` | `grave`, `medio`, `agudo`, `electro` (barrido largo) |
+
+**Por paso**, entre llaves, lo que cambia ese golpe: en la caja `snap`,
+`snap_decay`, `snap_filtro`, `snap_q`, `caida`, `caida_t`, `cuerpo`,
+`cuerpo_decay`, `ratio`, `cuerpo2`, `ruido`, `tono_ruido`; en el charles
+`open` (`x{open}`, `x{open,decay_abierto=200}`), `decay`, `decay_abierto`,
+`metal`, `hp`, `bp`, `q`, `brillo`, `ataque`, `curva`, `tono_ruido`; en las
+palmas `rafagas`, `separacion`, `decay`, `bp`, `q`, `tono_ruido`; en todos,
+`{lp=...}` (su paso bajo). Y los redobles con rampa (`xr8{vol=0.3..1}`,
+ver la sección 3).
+
+**Aliasing y rangos recomendados.** Con `quality = 2` (por defecto) todo
+va al doble y se diezma: el charles deja lo plegado unos 20 dB más abajo
+que con `quality = 1`, que cuesta un 30 a 50 % menos. Lo que más pliega:
+`drive` alto en el charles (por encima de 0,5, mejor con `quality = 2`),
+`metal` por encima de 2 con notas altas (las cuadradas se apagan solas
+cerca del límite, así que suben menos de lo que se pide) y `hp` o
+`snap_filtro` por encima de 14 kHz. Cada pista cuesta como mucho un 1,6 %
+de un núcleo (un charles a fusas con `quality = 2`).
+
+**Límites.** Monofónicos: un golpe a la vez. `choke`, `quality`,
+`variacion`, `fuente` y `snap_tipo` se fijan al cargar; lo demás admite
+`ramp()`, `lfo()`, lanes, macros y mandos MIDI, también dentro de un golpe
+(`rafagas`, `separacion`, `ataque` y `curva` los toma el golpe al
+empezar). No hay `choke = "nombre"` en el instrumento: entre pistas,
+`pista:choke(n)`. La percusión metálica (cencerro, platillo) no tiene
+instrumento propio: un charles con `metal` bajo, `decay_abierto` largo y
+`hp` bajo da platillos; un `fm` con operadores fijos, cencerros.
 
 ### Arpegios (arp)
 

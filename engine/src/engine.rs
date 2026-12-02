@@ -3370,6 +3370,7 @@ impl Engine {
                     sub: Default::default(),
                     modu,
                     kick: Default::default(),
+                    drum: Default::default(),
                 };
                 let born = t.synth.note_on(&patch, ev);
                 if let Some(expr) = expr
@@ -3591,7 +3592,8 @@ impl Engine {
                     length,
                 };
                 self.tracks[t].retrig = (hit.retrig > 1).then_some(retrig);
-                self.play_hit(t, hit, retrig.gate());
+                let first = self.sub_hit(t, hit, 0);
+                self.play_hit(t, first, retrig.gate());
             } else {
                 // Retrasado: se dispara (con sus subdisparos) al llegar a su frame.
                 self.tracks[t].retrig = Some(Retrig {
@@ -3612,7 +3614,17 @@ impl Engine {
         };
         retrig.done += 1;
         self.tracks[t].retrig = (retrig.done < retrig.count).then_some(retrig);
-        self.play_hit(t, retrig.hit, retrig.gate());
+        let hit = self.sub_hit(t, retrig.hit, retrig.done - 1);
+        self.play_hit(t, hit, retrig.gate());
+    }
+
+    /// El golpe número `index` del redoble de la pista `t`, con su parte de
+    /// la rampa si la tiene.
+    fn sub_hit(&self, t: usize, hit: Trigger, index: u8) -> Trigger {
+        match &self.tracks[t].pattern {
+            Some(p) if hit.ratchet.is_some() => p.ratchet_hit(hit, index),
+            _ => hit,
+        }
     }
 
     /// Dispara `hit` con el sample del patrón actual de la pista. En el
@@ -3920,6 +3932,7 @@ impl Engine {
                 sub: hit.sub.unwrap_or_default(),
                 modu,
                 kick: hit.kick.unwrap_or_default(),
+                drum: hit.drum.unwrap_or_default(),
             };
             self.make_room_for_synth(t, &patch);
             let born = self.tracks[t].synth.note_on(&patch, ev);

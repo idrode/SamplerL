@@ -274,8 +274,8 @@ pub(crate) fn smooth_fx(fx: &Fx, param: &str) -> bool {
 
 /// Lo mismo para un parámetro del sintetizador (en cualquiera de ellos).
 /// El parámetro del núcleo número `index` es de este sintetizador: los del
-/// bombo y el FM (desde [`engine::synth::SWEEP`]) solo en el suyo, y en un
-/// bombo o un FM solo los suyos (si no, `synth.decay` de un acid movería el
+/// bombo, el FM y la percusión (desde [`engine::synth::SWEEP`]) solo en el
+/// suyo, y en un bombo, un FM o una percusión solo los suyos (si no, `synth.decay` de un acid movería el
 /// del bombo).
 pub(crate) fn synth_has(patch: &engine::synth::Patch, index: usize) -> bool {
     use engine::synth::preset::Target;
@@ -284,6 +284,13 @@ pub(crate) fn synth_has(patch: &engine::synth::Patch, index: usize) -> bool {
     };
     if patch.kick.is_some() {
         own(&engine::synth::kick::PARAMS)
+    } else if let Some(drum) = &patch.drum {
+        use engine::synth::perc::DrumKind;
+        own(match drum.kind {
+            DrumKind::Snare => &engine::synth::snare::PARAMS,
+            DrumKind::Hat => &engine::synth::hat::PARAMS,
+            DrumKind::Clap => &engine::synth::clap::PARAMS,
+        })
     } else if patch.fm.is_some() {
         own(&engine::synth::fm::PARAMS)
     } else {

@@ -25,6 +25,7 @@ pub mod notation;
 pub mod offline;
 mod output;
 pub mod pitch;
+pub mod ratchet;
 mod sample;
 mod sequencer;
 mod shift;

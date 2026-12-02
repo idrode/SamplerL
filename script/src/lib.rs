@@ -471,6 +471,7 @@ enum Plays {
         layers: bool,
         kick: bool,
         fm: bool,
+        drum: Option<engine::synth::perc::DrumKind>,
     },
 }
 
@@ -484,6 +485,7 @@ impl Plays {
                 layers: s.patch.layers.is_some(),
                 kick: s.patch.kick.is_some(),
                 fm: s.patch.fm.is_some(),
+                drum: s.patch.drum.map(|d| d.kind),
             },
         }
     }
@@ -2564,6 +2566,66 @@ impl ScriptHost {
                 g(lua, "kick")?;
                 let def = synth_options(lua, "kick", options.as_ref())?;
                 let site = note_synth(lua, &st, "kick", None, options.as_ref());
+                Ok(SynthHandle {
+                    def,
+                    sample_rate: rate,
+                    site,
+                })
+            })?,
+        )?;
+        let g = guard.clone();
+        let st = state.clone();
+        globals.set(
+            "snare",
+            lua.create_function(move |lua, options: Option<Table>| {
+                g(lua, "snare")?;
+                let def = synth_options(lua, "snare", options.as_ref())?;
+                let site = note_synth(lua, &st, "snare", None, options.as_ref());
+                Ok(SynthHandle {
+                    def,
+                    sample_rate: rate,
+                    site,
+                })
+            })?,
+        )?;
+        let g = guard.clone();
+        let st = state.clone();
+        globals.set(
+            "hat",
+            lua.create_function(move |lua, options: Option<Table>| {
+                g(lua, "hat")?;
+                let def = synth_options(lua, "hat", options.as_ref())?;
+                let site = note_synth(lua, &st, "hat", None, options.as_ref());
+                Ok(SynthHandle {
+                    def,
+                    sample_rate: rate,
+                    site,
+                })
+            })?,
+        )?;
+        let g = guard.clone();
+        let st = state.clone();
+        globals.set(
+            "clap",
+            lua.create_function(move |lua, options: Option<Table>| {
+                g(lua, "clap")?;
+                let def = synth_options(lua, "clap", options.as_ref())?;
+                let site = note_synth(lua, &st, "clap", None, options.as_ref());
+                Ok(SynthHandle {
+                    def,
+                    sample_rate: rate,
+                    site,
+                })
+            })?,
+        )?;
+        let g = guard.clone();
+        let st = state.clone();
+        globals.set(
+            "tom",
+            lua.create_function(move |lua, options: Option<Table>| {
+                g(lua, "tom")?;
+                let def = synth_options(lua, "tom", options.as_ref())?;
+                let site = note_synth(lua, &st, "tom", None, options.as_ref());
                 Ok(SynthHandle {
                     def,
                     sample_rate: rate,
@@ -4993,10 +5055,19 @@ fn synth_options(lua: &Lua, kind: &str, table: Option<&Table>) -> mlua::Result<I
     let mut curves = [None; engine::synth::PARAM_COUNT];
     let mut seed = None;
     let mut ops_written = 0;
-    // Un sonido de partida del bombo va primero: lo demás de la tabla
-    // manda sobre él.
+    // Un sonido de partida (del bombo, el FM o la percusión) va primero: lo
+    // demás de la tabla manda sobre él.
+    let starting: Option<&[engine::synth::preset::Sound]> = match registered.name {
+        "kick" => Some(&engine::synth::kick::SOUNDS),
+        "fm" => Some(&engine::synth::fm::SOUNDS),
+        "snare" => Some(&engine::synth::snare::SOUNDS),
+        "hat" => Some(&engine::synth::hat::SOUNDS),
+        "clap" => Some(&engine::synth::clap::SOUNDS),
+        "tom" => Some(&engine::synth::tom::SOUNDS),
+        _ => None,
+    };
     if let Some(table) = table
-        && matches!(registered.name, "kick" | "fm")
+        && let Some(sounds) = starting
     {
         let chosen: Value = table.get("preset")?;
         if is_curve(&chosen)
@@ -5005,10 +5076,6 @@ fn synth_options(lua: &Lua, kind: &str, table: Option<&Table>) -> mlua::Result<I
             no_curve(lua, &who, param)?;
         }
         if !chosen.is_nil() {
-            let sounds: &[engine::synth::preset::Sound] = match registered.name {
-                "kick" => &engine::synth::kick::SOUNDS,
-                _ => &engine::synth::fm::SOUNDS,
-            };
             let sound = match &chosen {
                 Value::String(name) => {
                     let name = name.to_str()?;
@@ -5022,6 +5089,12 @@ fn synth_options(lua: &Lua, kind: &str, table: Option<&Table>) -> mlua::Result<I
             })?;
             sound.apply(&mut patch);
             root = sound.root;
+            if let (Some(drum), Some(source)) = (
+                patch.drum.as_mut(),
+                engine::synth::hat::sound_source(sound.name).filter(|_| registered.name == "hat"),
+            ) {
+                drum.source = source;
+            }
         }
     }
     if let Some(table) = table {
@@ -5125,6 +5198,48 @@ fn synth_options(lua: &Lua, kind: &str, table: Option<&Table>) -> mlua::Result<I
                             format!("{who}: {choice} es {}", or_list(&values)),
                         ));
                     }
+                }
+                choice @ ("fuente" | "snap_tipo") => {
+                    use engine::synth::perc::{SnapFilter, Source};
+                    let drum = patch
+                        .drum
+                        .as_mut()
+                        .expect("solo la percusión tiene estas claves");
+                    let name = match &value {
+                        Value::String(w) => Some(w.to_str()?.to_string()),
+                        _ => None,
+                    };
+                    let name = name.as_deref().unwrap_or("");
+                    let set = match choice {
+                        "fuente" => Source::from_name(name).map(|f| drum.source = f),
+                        _ => SnapFilter::from_name(name).map(|f| drum.snap = f),
+                    };
+                    if set.is_none() {
+                        let values: Vec<String> =
+                            param.values.iter().map(|v| format!("\"{v}\"")).collect();
+                        return Err(fail(
+                            lua,
+                            format!("{who}: {choice} es {}", or_list(&values)),
+                        ));
+                    }
+                }
+                "rafagas" if !matches!(value, Value::Integer(_)) && !is_curve(&value) => {
+                    let n = match value {
+                        Value::Number(n) if n.fract() == 0.0 => Some(n),
+                        _ => None,
+                    };
+                    let Some(n) = n else {
+                        return Err(fail(lua, format!("{who}: rafagas es un entero (1 a 8)")));
+                    };
+                    synth_number(
+                        lua,
+                        &who,
+                        preset,
+                        "rafagas",
+                        Value::Number(n),
+                        &mut patch,
+                        &mut curves,
+                    )?;
                 }
                 "sub_wave" => {
                     let wave = match &value {
@@ -7161,6 +7276,65 @@ fn checked_steps(
             }
         }
     }
+    if let Plays::Synth {
+        drum: Some(kind), ..
+    } = plays
+    {
+        drum_steps(lua, track, kind, &mut steps)?;
+    }
+    // A qué va lo que recorre un redoble (en una percusión, ya puesto).
+    for step in steps.iter_mut().flatten() {
+        let Some(ramp) = &mut step.ramp else { continue };
+        if matches!(plays, Plays::Synth { drum: Some(_), .. }) {
+            continue;
+        }
+        let kick = matches!(plays, Plays::Synth { kick: true, .. });
+        let fm = matches!(plays, Plays::Synth { fm: true, .. });
+        let drum_only = ramp.drum_only;
+        if kick || fm {
+            ramp.target = engine::ratchet::RampTarget::Kick;
+        }
+        for &(k, a, b) in ramp.values() {
+            let name = preset_name_of(k as usize);
+            let allowed = if drum_only {
+                false
+            } else if kick {
+                engine::synth::kick::PARAMS
+                    .iter()
+                    .any(|p| p.target == engine::synth::preset::Target::Param(k as usize))
+                    && api::KICK_STEP_KEYS.contains(&engine::synth::PARAMS[k as usize].name)
+            } else {
+                fm && k as usize == engine::synth::CUTOFF
+            };
+            if !allowed {
+                return Err(fail(
+                    lua,
+                    format!(
+                        "steps: {{{name}={a}..{b}}}: en \"{track}\" un redoble recorre vol y pitch{}",
+                        if kick {
+                            format!(" y {}", api::KICK_STEP_KEYS.join(", "))
+                        } else if fm {
+                            " y cutoff".to_string()
+                        } else {
+                            String::new()
+                        }
+                    ),
+                ));
+            }
+            if kick
+                && let Some(p) = engine::synth::kick::param(engine::synth::PARAMS[k as usize].name)
+                && ![a, b].iter().all(|v| (p.min..=p.max).contains(v))
+            {
+                return Err(fail(
+                    lua,
+                    format!(
+                        "steps: {{{name}={a}..{b}}} fuera de rango ({} a {})",
+                        p.min, p.max
+                    ),
+                ));
+            }
+        }
+    }
     for step in steps.iter().flatten() {
         if step.slice >= slices {
             return Err(fail(
@@ -7236,6 +7410,21 @@ fn checked_steps(
                 ),
             ));
         }
+        if step.drum.is_some() && !matches!(plays, Plays::Synth { drum: Some(_), .. }) {
+            return Err(fail(
+                lua,
+                format!(
+                    "steps: {{snap=...}}, {{open}}... son de la percusión (\"{track}\" no lo es); \
+                     usa snare{{...}}, hat{{...}} o clap{{...}}"
+                ),
+            ));
+        }
+        if matches!(plays, Plays::Synth { drum: Some(_), .. }) && step.sub.is_some() {
+            return Err(fail(
+                lua,
+                format!("steps: \"{track}\" es una percusión: no tiene bloque sub ({{sub=...}})"),
+            ));
+        }
         if matches!(plays, Plays::Synth { fm: true, .. }) && step.sub.is_some() {
             return Err(fail(
                 lua,
@@ -7280,6 +7469,178 @@ fn checked_steps(
         }
     }
     Ok(steps)
+}
+
+/// Lo que cambia cada paso de una percusión: `{lp=800}` (su paso bajo),
+/// `{hp=8000}` (el paso alto del charles) y `{decay=...}` o `{cutoff=...}`
+/// escritos solos pasan a lo que cambia su golpe; luego, que cada clave sea
+/// de este instrumento.
+fn drum_steps(
+    lua: &Lua,
+    track: &str,
+    kind: engine::synth::perc::DrumKind,
+    steps: &mut Bar,
+) -> mlua::Result<()> {
+    use engine::synth::perc::DrumKind;
+    let preset = match kind {
+        DrumKind::Snare => &engine::synth::snare::PRESET,
+        DrumKind::Hat => &engine::synth::hat::PRESET,
+        DrumKind::Clap => &engine::synth::clap::PRESET,
+    };
+    let what = match kind {
+        DrumKind::Snare => "una caja",
+        DrumKind::Hat => "un charles",
+        DrumKind::Clap => "unas palmas",
+    };
+    let own: Vec<(&str, usize)> = preset
+        .params
+        .iter()
+        .filter(|p| api::DRUM_STEP_KEYS.contains(&p.name))
+        .filter_map(|p| match p.target {
+            engine::synth::preset::Target::Param(k) => Some((p.name, k)),
+            _ => None,
+        })
+        .collect();
+    let keys = || {
+        let mut keys: Vec<String> = own.iter().map(|(n, _)| format!("{{{n}=...}}")).collect();
+        if kind == DrumKind::Hat {
+            keys.insert(0, "{open}".into());
+        }
+        keys.join(", ")
+    };
+    let has = |k: usize| own.iter().any(|&(_, i)| i == k);
+    for step in steps.iter_mut().flatten() {
+        let mut note = step.drum.unwrap_or_default();
+        if let Some(chain) = step.fx.take() {
+            let (lowpass, highpass) = (kick_lowpass(&chain), drum_highpass(&chain));
+            let (k, hz) = match (lowpass, highpass) {
+                (Some(hz), _) => (engine::synth::CUTOFF, hz),
+                (_, Some(hz)) if has(engine::synth::HP) => (engine::synth::HP, hz),
+                _ => {
+                    return Err(fail(
+                        lua,
+                        format!(
+                            "steps: \"{track}\" es {what}: en sus llaves van {} o {{lp=...}} \
+                             (su paso bajo); los demás efectos, en la pista (:fx)",
+                            keys()
+                        ),
+                    ));
+                }
+            };
+            note.put(k, hz)
+                .map_err(|e| fail(lua, format!("steps: {e}")))?;
+        }
+        if let Some(kick) = step.kick.take() {
+            for (k, value) in kick.fields() {
+                let Some(v) = value else { continue };
+                if !matches!(k, engine::synth::KICK_DECAY | engine::synth::CUTOFF) || !has(k) {
+                    let name = engine::synth::PARAMS[k].name;
+                    return Err(fail(
+                        lua,
+                        format!(
+                            "steps: {{{name}=...}} es del bombo; \"{track}\" es {what}: en sus llaves van {}",
+                            keys()
+                        ),
+                    ));
+                }
+                note.put(k, v)
+                    .map_err(|e| fail(lua, format!("steps: {e}")))?;
+            }
+        }
+        if note.open && kind != DrumKind::Hat {
+            return Err(fail(
+                lua,
+                format!("steps: {{open}} es del charles; \"{track}\" es {what}"),
+            ));
+        }
+        if let Some(&(k, _)) = note.values().iter().find(|&&(k, _)| !has(k as usize)) {
+            let name = preset_name_of(k as usize);
+            return Err(fail(
+                lua,
+                format!(
+                    "steps: {{{name}=...}} no es de \"{track}\" ({what}): en sus llaves van {}",
+                    keys()
+                ),
+            ));
+        }
+        for &(k, v) in note.values() {
+            let p = own
+                .iter()
+                .find(|&&(_, i)| i == k as usize)
+                .and_then(|(n, _)| preset.param(n))
+                .expect("comprobado arriba");
+            if !(p.min..=p.max).contains(&v) {
+                return Err(fail(
+                    lua,
+                    format!(
+                        "steps: {{{}={v}}} fuera de rango en {what} ({} a {})",
+                        p.name, p.min, p.max
+                    ),
+                ));
+            }
+        }
+        if note != engine::synth::perc::DrumNote::default() {
+            step.drum = Some(note);
+        }
+        // Lo que recorre su redoble: de este instrumento y en su rango.
+        if let Some(ramp) = &mut step.ramp {
+            ramp.target = engine::ratchet::RampTarget::Drum;
+            for &(k, a, b) in ramp.values() {
+                let Some(&(name, _)) = own.iter().find(|&&(_, i)| i == k as usize) else {
+                    return Err(fail(
+                        lua,
+                        format!(
+                            "steps: {{{}=a..b}} no es de \"{track}\" ({what}): en sus llaves van {}",
+                            preset_name_of(k as usize),
+                            keys()
+                        ),
+                    ));
+                };
+                let p = preset.param(name).expect("es suyo");
+                if ![a, b].iter().all(|v| (p.min..=p.max).contains(v)) {
+                    return Err(fail(
+                        lua,
+                        format!(
+                            "steps: {{{name}={a}..{b}}} fuera de rango en {what} ({} a {})",
+                            p.min, p.max
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// El nombre de la clave por paso de la percusión que va al parámetro del
+/// núcleo `k`.
+fn preset_name_of(k: usize) -> &'static str {
+    let core = engine::synth::PARAMS[k].name;
+    if api::DRUM_STEP_KEYS.contains(&core) || api::KICK_STEP_KEYS.contains(&core) {
+        return core;
+    }
+    api::DRUM_STEP_KEYS
+        .iter()
+        .copied()
+        .find(|n| step_fx::drum_param(n) == Some(k))
+        .unwrap_or(core)
+}
+
+/// El corte de una cadena de efectos de un paso que es solo un paso alto
+/// fijo con su q de siempre (`{hp=8000}`): el paso alto del charles.
+fn drum_highpass(chain: &engine::SliceFx) -> Option<f32> {
+    let mut effects = chain.effects();
+    let (Some(engine::Fx::Filter { kind, cutoff_hz, q }), None) = (effects.next(), effects.next())
+    else {
+        return None;
+    };
+    let engine::Fx::Filter { q: default_q, .. } = engine::Fx::highpass(1000.0) else {
+        unreachable!("un paso alto es un filtro");
+    };
+    let plain = *kind == engine::FilterKind::HighPass
+        && *q == default_q
+        && chain.automations().next().is_none();
+    plain.then_some(*cutoff_hz)
 }
 
 /// El corte de una cadena de efectos de un paso que es solo un paso bajo

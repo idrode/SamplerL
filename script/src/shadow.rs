@@ -570,6 +570,14 @@ fn same_step(s: &Step, t: &Step) -> bool {
         && s.fx.is_some() == t.fx.is_some()
         && s.sub.is_some() == t.sub.is_some()
         && s.kick.is_some() == t.kick.is_some()
+        && drum_keys(s) == drum_keys(t)
+}
+
+/// Qué cambia el paso del golpe de una percusión (sin los valores): si va
+/// abierto y qué parámetros.
+fn drum_keys(s: &Step) -> Option<(bool, Vec<u8>)> {
+    s.drum
+        .map(|d| (d.open, d.values().iter().map(|&(k, _)| k).collect()))
 }
 
 /// La forma de un corte sin sus valores por golpe (`attack`, `release`,

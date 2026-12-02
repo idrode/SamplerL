@@ -65,6 +65,12 @@ pub enum FxValue {
     Word(String),
     /// Una figura, `n/d` (`dur=1/8`; `2/1` son dos redondas).
     Fraction(u16, u16),
+    /// A lo largo de un redoble (`vol=0.3..1`): del primer golpe al último
+    /// (ver [`crate::ratchet`]).
+    Spread {
+        from: f32,
+        to: f32,
+    },
 }
 
 /// Lo que dicen las llaves de un paso: efectos (en una pista de cortes) o
@@ -79,6 +85,8 @@ pub enum StepBraces {
     Sub(SubNote),
     /// Lo que cambia del golpe de un bombo (`{decay=120,sweep=400}`).
     Kick(KickNote),
+    /// Lo que cambia del golpe de una percusión (`{snap=1}`, `{open}`).
+    Drum(crate::synth::perc::DrumNote),
     /// Lo que cambia de la forma del corte (`{dur=1/8,fit=loop}`) y,
     /// si hay, los efectos de las demás llaves.
     Hit {
@@ -88,6 +96,9 @@ pub enum StepBraces {
     /// El mod set del paso (`{mod=pluck}`, su índice) y, si hay, lo de las
     /// demás llaves.
     Mod(u8, Option<Box<StepBraces>>),
+    /// Lo que recorre el redoble del paso (`{vol=0.3..1,pitch=0..7}`) y, si
+    /// hay, lo de las demás llaves.
+    Ratchet(crate::ratchet::Ramp, Option<Box<StepBraces>>),
 }
 
 /// Pone en `step` lo de sus llaves.
@@ -96,12 +107,19 @@ fn apply_braces(step: &mut Step, braces: StepBraces) {
         StepBraces::Fx(chain) => step.fx = Some(chain),
         StepBraces::Sub(sub) => step.sub = Some(sub),
         StepBraces::Kick(kick) => step.kick = Some(kick),
+        StepBraces::Drum(drum) => step.drum = Some(drum),
         StepBraces::Hit { fx, hit } => {
             step.fx = fx;
             step.hit = hit;
         }
         StepBraces::Mod(index, rest) => {
             step.modset = Some(index);
+            if let Some(rest) = rest {
+                apply_braces(step, *rest);
+            }
+        }
+        StepBraces::Ratchet(ramp, rest) => {
+            step.ramp = Some(ramp);
             if let Some(rest) = rest {
                 apply_braces(step, *rest);
             }
@@ -509,6 +527,12 @@ pub fn parse_step_with(
             "las llaves ({...}) solo valen en steps(\"...\") de una pista de cortes, en un script",
         )?;
         apply_braces(&mut step, resolve(&written)?);
+        if step.ramp.is_some() && step.retrig < 2 {
+            return Err(
+                "una rampa a..b recorre un redoble: va en un paso con r2 a r16 (xr8{vol=0.3..1})"
+                    .into(),
+            );
+        }
     }
     Ok(Some(step))
 }
@@ -561,6 +585,18 @@ fn is_word(text: &str) -> bool {
 fn fx_value(key: &str, text: &str) -> Result<FxValue, String> {
     if text.is_empty() {
         return Err(format!("falta el valor de {key} (tras =)"));
+    }
+    if let Some((from, to)) = text.split_once("..") {
+        let number = |t: &str| match self::number(t.trim().trim_start_matches('+'), true) {
+            Some((v, "")) => Some(v),
+            _ => None,
+        };
+        let (Some(from), Some(to)) = (number(from), number(to)) else {
+            return Err(format!(
+                "{key}={text}: a lo largo de un redoble es desde..hasta, con números (vol=0.3..1)"
+            ));
+        };
+        return Ok(FxValue::Spread { from, to });
     }
     if let Some((from, to)) = text.split_once('>') {
         let (to, steps) = match to.split_once(':') {

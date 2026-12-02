@@ -1603,6 +1603,134 @@ fn the_audio_thread_never_allocates() {
         controller.collect_garbage();
     }
 
+    // La percusión (caja, charles, palmas), al doble y sin sobremuestreo,
+    // con variación: un golpe en cada paso, abierto y cerrado (choke), con
+    // redisparos de 16 por paso, accent y slide, lo que cambia cada paso,
+    // curvas en sus parámetros; luego otro encima (cambio de parámetros al
+    // compás), quitarla con golpes sonando y golpes en vivo.
+    for quality in [1.0, 2.0] {
+        let presets = [
+            &engine::synth::snare::PRESET,
+            &engine::synth::hat::PRESET,
+            &engine::synth::clap::PRESET,
+        ];
+        for preset in presets {
+            let mut drum = preset.patch(preset.root as f32);
+            for (name, value) in [
+                ("quality", quality),
+                ("drive", 1.0),
+                ("variacion", 1.0),
+                ("choke", 2.0),
+                ("pan", -0.4),
+            ] {
+                preset.param(name).unwrap().set(&mut drum, value);
+            }
+            drum.seed = 9;
+            let decay = engine::synth::KICK_DECAY;
+            let drum_steps: Vec<Option<Step>> = (0..STEPS)
+                .map(|k| {
+                    let mut step = Step::new(0).with_pitch([0.0, 7.0, 0.0, -5.0][k % 4]);
+                    let mut note = engine::synth::perc::DrumNote {
+                        open: k % 2 == 0,
+                        ..Default::default()
+                    };
+                    note.put(decay, 20.0 + 10.0 * k as f32).unwrap();
+                    step.drum = Some(note);
+                    // Un redoble de 16 con rampa de volumen, tono y decay.
+                    let mut ramp = engine::ratchet::Ramp {
+                        gain: Some((0.2, 1.0)),
+                        semitones: Some((0.0, 7.0)),
+                        target: engine::ratchet::RampTarget::Drum,
+                        ..Default::default()
+                    };
+                    ramp.put(decay, 10.0, 300.0).unwrap();
+                    Some(match k % 4 {
+                        1 => step.slid(),
+                        2 => step.accented(),
+                        3 => Step {
+                            retrig: 16,
+                            ramp: Some(ramp),
+                            ..step
+                        },
+                        _ => step,
+                    })
+                })
+                .collect();
+            let mut curves = [None; engine::synth::PARAM_COUNT];
+            curves[engine::synth::CLICK_TONE] = Some(engine::Curve::Lfo {
+                min: 300.0,
+                max: 12_000.0,
+                rate: engine::LfoRate::Steps(4.0),
+            });
+            curves[engine::synth::DRIVE] = Some(engine::Curve::Ramp {
+                from: 0.0,
+                to: 1.0,
+                steps: 8.0,
+            });
+            curves[engine::synth::METAL] = Some(engine::Curve::Ramp {
+                from: 0.25,
+                to: 4.0,
+                steps: 8.0,
+            });
+            let pattern = |patch| {
+                Pattern::from_steps(silence.clone(), &one, drum_steps.clone())
+                    .unwrap()
+                    .with_synth(Some(patch), curves)
+                    .unwrap()
+            };
+            controller
+                .set_track_pattern(3, Some(pattern(drum)))
+                .unwrap();
+            let n = counted(|| {
+                for _ in 0..400 {
+                    engine.process(&mut out, 2);
+                }
+            });
+            assert_eq!(n, 0, "reservas con {} (quality {quality})", preset.name);
+            assert!(
+                controller.status().tracks[3].voices >= 1,
+                "{} suena",
+                preset.name
+            );
+            let mut other = drum;
+            other.params[engine::synth::SNAP_DECAY] = 900.0;
+            other.params[engine::synth::OPEN_DECAY] = 2000.0;
+            controller
+                .set_track_pattern(3, Some(pattern(other)))
+                .unwrap();
+            let n = counted(|| {
+                for _ in 0..300 {
+                    engine.process(&mut out, 2);
+                }
+            });
+            controller.set_track_pattern(3, None).unwrap();
+            let n = n + counted(|| {
+                for _ in 0..300 {
+                    engine.process(&mut out, 2);
+                }
+            });
+            assert_eq!(n, 0, "reservas al cambiar y quitar {}", preset.name);
+            controller.collect_garbage();
+            let mut n = 0;
+            for k in 0..64u8 {
+                controller
+                    .synth_note_on(7, drum, (k % 12) as f32, 0.8, 40 + k % 8)
+                    .unwrap();
+                if k % 8 == 7 {
+                    controller.note_off(7, 40 + k % 8).unwrap();
+                }
+                n += counted(|| engine.process(&mut out, 2));
+            }
+            n += counted(|| {
+                for _ in 0..300 {
+                    engine.process(&mut out, 2);
+                }
+            });
+            assert_eq!(n, 0, "reservas con golpes en vivo de {}", preset.name);
+            controller.collect_garbage();
+        }
+    }
+
     // Rampa de tempo y cambio de compás.
     controller
         .set_tempo_ramp(engine::TempoRamp {

@@ -36,8 +36,12 @@ pub enum Target {
     /// La fase en que empieza cada golpe del bombo
     /// ([`super::Kick::phase`], grados).
     Phase,
-    /// El fundido del golpe cortado del bombo ([`super::Kick::choke_ms`]).
+    /// El fundido del golpe cortado del bombo ([`super::Kick::choke_ms`])
+    /// o de la percusión ([`super::perc::Drum::choke_ms`]).
     Choke,
+    /// Cuánto cambia cada golpe de la percusión
+    /// ([`super::perc::Drum::variation`]).
+    Variation,
     /// FM ([`super::fm::Fm`]): el número del algoritmo (desde 1).
     Algorithm,
     /// FM: el retraso del vibrato (ms).
@@ -98,6 +102,9 @@ impl PresetParam {
                 if let Some(fm) = &mut patch.fm {
                     fm.quality = value.round() as u8;
                 }
+                if let Some(drum) = &mut patch.drum {
+                    drum.quality = value.round() as u8;
+                }
             }
             Target::Phase => {
                 if let Some(kick) = &mut patch.kick {
@@ -107,6 +114,14 @@ impl PresetParam {
             Target::Choke => {
                 if let Some(kick) = &mut patch.kick {
                     kick.choke_ms = value;
+                }
+                if let Some(drum) = &mut patch.drum {
+                    drum.choke_ms = value;
+                }
+            }
+            Target::Variation => {
+                if let Some(drum) = &mut patch.drum {
+                    drum.variation = value;
                 }
             }
             Target::LfoSync => {
@@ -165,9 +180,15 @@ impl PresetParam {
                 .map(|a| a.quality)
                 .or(patch.kick.map(|k| k.quality))
                 .or(patch.fm.map(|f| f.quality))
+                .or(patch.drum.map(|d| d.quality))
                 .map_or(1.0, |q| q as f32),
             Target::Phase => patch.kick.map_or(0.0, |k| k.phase),
-            Target::Choke => patch.kick.map_or(0.0, |k| k.choke_ms),
+            Target::Choke => patch
+                .kick
+                .map(|k| k.choke_ms)
+                .or(patch.drum.map(|d| d.choke_ms))
+                .unwrap_or(0.0),
+            Target::Variation => patch.drum.map_or(0.0, |d| d.variation),
             Target::Algorithm => patch.fm.map_or(1.0, |f| f.algorithm as f32 + 1.0),
             Target::VibDelay => patch.fm.map_or(0.0, |f| f.vib_delay_ms),
             Target::OpRatio(i)
@@ -369,13 +390,17 @@ impl Sound {
 }
 
 /// Los instrumentos sintetizados.
-pub const PRESETS: [&Preset; 6] = [
+pub const PRESETS: [&Preset; 10] = [
     &super::acid::PRESET,
     &super::sub::PRESET,
     &super::subharm::PRESET,
     &super::sh101::PRESET,
     &super::kick::PRESET,
     &super::fm::PRESET,
+    &super::snare::PRESET,
+    &super::hat::PRESET,
+    &super::clap::PRESET,
+    &super::tom::PRESET,
 ];
 
 /// El preset que se llama `name`.

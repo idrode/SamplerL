@@ -18,6 +18,7 @@ use crate::instrument::Instrument;
 use crate::sample::Sample;
 use crate::slice::Slices;
 use crate::slice_fx::SliceFx;
+use crate::synth::perc::DrumNote;
 use crate::synth::{KickNote, Patch, SubNote, SynthCurves};
 
 /// Pasos por compás (semicorcheas en 4/4) y longitud por defecto de un
@@ -90,6 +91,11 @@ pub struct Step {
     pub sub: Option<SubNote>,
     /// Lo que cambia de su golpe en un bombo (`x{decay=120}`).
     pub kick: Option<KickNote>,
+    /// Lo que cambia de su golpe en una percusión (`x{snap=1}`, `x{open}`).
+    pub drum: Option<DrumNote>,
+    /// Lo que recorre su redoble del primer golpe al último
+    /// (`xr8{vol=0.3..1}`; ver [`crate::ratchet`]): solo con `retrig` > 1.
+    pub ramp: Option<crate::ratchet::Ramp>,
     /// Lo que cambia de la forma de su corte (`3{dur=1/8,fit=loop}`).
     pub hit: HitShape,
     /// Su mod set (`3{mod=pluck}`): el índice en la tabla del motor; manda
@@ -115,6 +121,8 @@ impl Step {
             slide: false,
             sub: None,
             kick: None,
+            drum: None,
+            ramp: None,
             hit: HitShape {
                 dur: None,
                 fit: None,
@@ -255,6 +263,10 @@ pub(crate) struct Trigger {
     pub sub: Option<SubNote>,
     /// Lo que el paso cambia del golpe de un bombo.
     pub kick: Option<KickNote>,
+    /// Lo que el paso cambia del golpe de una percusión.
+    pub drum: Option<DrumNote>,
+    /// La tabla de su redoble con rampa: su índice en `Pattern::ratchets`.
+    pub ratchet: Option<u16>,
     /// Lo que el paso cambia de la forma de su corte.
     pub hit: HitShape,
     /// Suena de un buffer precalculado (`warp`, `smear`): su índice en
@@ -325,6 +337,9 @@ pub struct Pattern {
     /// Las cadenas distintas de los efectos de paso (`Trigger::fx` es el
     /// índice); vacío si ningún paso tiene.
     step_fx: Vec<SliceFx>,
+    /// Las tablas de los redobles con rampa (sin repetir; ver
+    /// [`crate::ratchet`]).
+    ratchets: Vec<crate::ratchet::SubHits>,
     /// Etiqueta de quien lo hizo (de 0 a [`crate::MAX_TAG`]): vuelve con
     /// el paso que suena ([`crate::Cursor`]).
     pub(crate) tag: u32,
@@ -382,12 +397,20 @@ impl Pattern {
         }
         let mut steps = Vec::with_capacity(length * bars.len());
         let mut step_fx = Vec::new();
+        let mut ratchets = Vec::new();
         for bar in bars {
             let bar = bar.as_ref();
             if bar.len() != length {
                 return Err(SendError::InvalidLength(bar.len()));
             }
-            resolve_bar(&sample, slices, bar, &mut steps, &mut step_fx)?;
+            resolve_bar(
+                &sample,
+                slices,
+                bar,
+                &mut steps,
+                &mut step_fx,
+                &mut ratchets,
+            )?;
         }
         Ok(Pattern {
             sample,
@@ -415,6 +438,7 @@ impl Pattern {
             mod_track: None,
             mod_slices: Vec::new(),
             step_fx,
+            ratchets,
             tag: 0,
             raw: false,
             slice_ranges: slices.iter().collect(),
@@ -422,6 +446,15 @@ impl Pattern {
             rendered: Vec::new(),
             slice_rendered: Vec::new(),
         })
+    }
+
+    /// El golpe número `index` (desde 0) de un redoble: con su parte de la
+    /// rampa, si la tiene (ya resuelta al cargar: aquí solo se lee).
+    pub(crate) fn ratchet_hit(&self, mut hit: Trigger, index: u8) -> Trigger {
+        if let Some(table) = hit.ratchet.and_then(|i| self.ratchets.get(i as usize)) {
+            crate::ratchet::apply(&mut hit, table, index);
+        }
+        hit
     }
 
     /// El sample del que suena un golpe: el del patrón o, si su corte está
@@ -1049,6 +1082,7 @@ fn resolve_bar(
     steps: &[Option<Step>],
     out: &mut Vec<Option<Trigger>>,
     chains: &mut Vec<SliceFx>,
+    ratchets: &mut Vec<crate::ratchet::SubHits>,
 ) -> Result<(), SendError> {
     for (i, step) in steps.iter().copied().enumerate() {
         let Some(step) = step else {
@@ -1089,6 +1123,38 @@ fn resolve_bar(
         if let Some(kick) = &step.kick {
             kick.validate().map_err(invalid)?;
         }
+        if let Some(drum) = &step.drum {
+            drum.validate().map_err(invalid)?;
+        }
+        // La tabla del redoble con rampa, resuelta aquí (al cargar), en la
+        // del patrón sin repetirla.
+        let ratchet = match &step.ramp {
+            None => None,
+            Some(ramp) => {
+                if step.retrig < 2 {
+                    return Err(invalid(
+                        "una rampa a..b va en un paso con redoble (r2 a r16)",
+                    ));
+                }
+                ramp.validate(step.semitones).map_err(invalid)?;
+                let table = ramp
+                    .expand(step.retrig, step.kick, step.drum)
+                    .map_err(invalid)?;
+                let index = match ratchets.iter().position(|t| *t == table) {
+                    Some(i) => i,
+                    None => {
+                        if ratchets.len() >= crate::ratchet::MAX_RAMPS {
+                            return Err(invalid(
+                                "demasiados redobles con rampa distintos en un patrón (256 como mucho)",
+                            ));
+                        }
+                        ratchets.push(table);
+                        ratchets.len() - 1
+                    }
+                };
+                Some(index as u16)
+            }
+        };
         let shape = SliceShape::DEFAULT.with_hit(&step.hit);
         shape.validate().map_err(invalid)?;
         check_bend(&shape, step.keep).map_err(invalid)?;
@@ -1135,6 +1201,8 @@ fn resolve_bar(
             slide: step.slide,
             sub: step.sub,
             kick: step.kick,
+            drum: step.drum,
+            ratchet,
             hit: step.hit,
             variant: None,
             modset: step.modset,

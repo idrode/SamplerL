@@ -1441,7 +1441,7 @@ fn completion_filters_by_prefix_while_typing() {
     type_text(&mut app, "t");
     assert_eq!(
         completion_items(&app),
-        ["track", "transpose", "then", "true"]
+        ["track", "transpose", "tom", "then", "true"]
     );
     type_text(&mut app, "r");
     assert_eq!(completion_items(&app), ["track", "transpose", "true"]);
@@ -1541,11 +1541,11 @@ fn arrows_move_the_selection() {
     app.handle(special(Key::Down));
     app.handle(special(Key::Down));
     assert_eq!(selected(&app), 2);
-    assert!(text_of(&mut app).contains("palabra clave de Lua"));
+    assert!(text_of(&mut app).contains("Tom sintetizado"));
     app.handle(special(Key::Up));
     app.handle(special(Key::Up));
     app.handle(special(Key::Up));
-    assert_eq!(selected(&app), 3, "da la vuelta");
+    assert_eq!(selected(&app), 4, "da la vuelta");
     // Las flechas no mueven el cursor del editor mientras tanto.
     assert_eq!(current_line(&app), "t");
     // Escribir después cambia la lista: Enter vuelve a ser salto de línea.

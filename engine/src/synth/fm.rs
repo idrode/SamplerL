@@ -672,6 +672,7 @@ pub fn patch(root: f32) -> Patch {
         analog: None,
         kick: None,
         fm: Some(Fm::DEFAULT),
+        drum: None,
         params: super::PARAMS.map(|p| p.default),
         expr: [None; super::AXES],
     };
