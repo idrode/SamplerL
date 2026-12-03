@@ -133,7 +133,7 @@ impl Widget for ScopePanel<'_> {
                         y1: at(k - 1).clamp(-1.0, 1.0),
                         x2: k as f64,
                         y2: at(k).clamp(-1.0, 1.0),
-                        color: accent(),
+                        color: crate::theme::get().scope,
                     });
                 }
             })
@@ -148,7 +148,12 @@ fn ascii(s: &ScopeView, inner: Rect, buf: &mut Buffer) {
     for x in 0..inner.width {
         let v = s.samples[(x as usize * n / inner.width as usize).min(n - 1)].clamp(-1.0, 1.0);
         let row = (((1.0 - v) / 2.0) * (rows - 1.0)).round() as u16;
-        buf.set_string(inner.x + x, inner.y + row, "*", Style::new().fg(accent()));
+        buf.set_string(
+            inner.x + x,
+            inner.y + row,
+            "*",
+            Style::new().fg(crate::theme::get().scope),
+        );
     }
 }
 

@@ -1463,6 +1463,29 @@ pub fn meter(level: f32, width: usize) -> String {
     format!("{}{}", "█".repeat(filled), "░".repeat(width - filled))
 }
 
+/// La parte del medidor (de 0 a 1) a partir de la que el nivel normal se
+/// pinta en `nivel_alto`: el último cuarto.
+const METER_HIGH_FROM: f32 = 0.75;
+
+/// El medidor en texto con sus tramos: si `color` es el del nivel normal,
+/// el último cuarto lleno va en `nivel_alto` (en `sampler`, el mismo
+/// color); limitando o saturando, todo en el suyo.
+pub fn meter_spans(level: f32, width: usize, color: Color) -> Vec<Span<'static>> {
+    let theme = theme::get();
+    let text = meter(level, width);
+    if color != theme.meter || theme.meter_high == theme.meter {
+        return vec![Span::from(text).fg(color)];
+    }
+    let low = (width as f32 * METER_HIGH_FROM).round() as usize;
+    let filled = text.chars().filter(|&c| c == '█').count();
+    let (normal, high) = (filled.min(low), filled.saturating_sub(low));
+    vec![
+        Span::from("█".repeat(normal)).fg(color),
+        Span::from("█".repeat(high)).fg(theme.meter_high),
+        Span::from("░".repeat(width - filled)).fg(color),
+    ]
+}
+
 /// Línea del master: medidor (antes del limitador), nivel en dB y avisos.
 pub fn master_line(master: &crate::model::MasterView) -> Line<'static> {
     let db = master
@@ -1476,11 +1499,9 @@ pub fn master_line(master: &crate::model::MasterView) -> Line<'static> {
     } else {
         theme.meter
     };
-    let mut spans = vec![
-        Span::from(format!(" {:<10}", "master")).bold(),
-        Span::from(meter(master.level, 8)).fg(color),
-        Span::raw(format!(" {db}")),
-    ];
+    let mut spans = vec![Span::from(format!(" {:<10}", "master")).bold()];
+    spans.extend(meter_spans(master.level, 8, color));
+    spans.push(Span::raw(format!(" {db}")));
     if master.limiting {
         spans.push(Span::raw(" "));
         spans.push(
@@ -3192,7 +3213,7 @@ impl Widget for MixerPanel<'_> {
             };
             buf.set_string(area.x, area.y, name, name_style);
             let color = if track.clipping {
-                error_color()
+                theme::get().meter_clip
             } else if audible {
                 meter_color()
             } else {
@@ -3277,12 +3298,25 @@ impl Widget for MixerPanel<'_> {
 
 /// El medidor vertical de una tira: dos columnas bajo el nombre.
 fn draw_vertical_meter(level: f32, strip: Rect, rows: u16, color: Color, buf: &mut Buffer) {
+    // El último cuarto de arriba, en `nivel_alto` si el nivel es normal.
+    let theme = theme::get();
+    let high = if color == theme.meter {
+        theme.meter_high
+    } else {
+        color
+    };
+    let high_rows = rows - (rows as f32 * METER_HIGH_FROM).round() as u16;
     for (row, cell) in vertical_meter(level, rows).into_iter().enumerate() {
         let y = strip.y + 1 + row as u16;
+        let fg = if (row as u16) < high_rows {
+            high
+        } else {
+            color
+        };
         // Lo que no llega, una guía tenue.
         let (symbol, style) = match cell {
             ' ' => ('·', Style::new().fg(dim())),
-            c => (c, Style::new().fg(color)),
+            c => (c, Style::new().fg(fg)),
         };
         for dx in 0..2 {
             buf[(strip.x + dx, y)].set_char(symbol).set_style(style);

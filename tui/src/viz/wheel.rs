@@ -143,7 +143,7 @@ impl Widget for WheelPanel<'_> {
                         x2: r * angle.cos(),
                         y2: r * angle.sin(),
                         color: if Some(i) == strongest {
-                            accent()
+                            crate::theme::get().wheel
                         } else {
                             dim()
                         },
@@ -155,7 +155,7 @@ impl Widget for WheelPanel<'_> {
                     ctx.print(
                         0.6 * angle.cos(),
                         0.6 * angle.sin(),
-                        TextLine::from(NOTES[i]).style(Style::new().fg(accent())),
+                        TextLine::from(NOTES[i]).style(Style::new().fg(crate::theme::get().wheel)),
                     );
                 }
             })
@@ -236,7 +236,12 @@ impl Widget for SpiralPanel<'_> {
                 let cx = ((x + 1.0) / 2.0 * (w - 1.0)).round() as u16;
                 let cy = ((1.0 - y) / 2.0 * (h - 1.0)).round() as u16;
                 if cx < inner.width && cy < inner.height {
-                    buf.set_string(inner.x + cx, inner.y + cy, "*", Style::new().fg(accent()));
+                    buf.set_string(
+                        inner.x + cx,
+                        inner.y + cy,
+                        "*",
+                        Style::new().fg(crate::theme::get().wheel),
+                    );
                 }
             }
             return;
@@ -250,7 +255,7 @@ impl Widget for SpiralPanel<'_> {
             .paint(|ctx| {
                 ctx.draw(&Points {
                     coords: &coords,
-                    color: accent(),
+                    color: crate::theme::get().wheel,
                 });
             })
             .render(inner, buf);

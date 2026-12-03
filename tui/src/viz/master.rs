@@ -14,7 +14,8 @@ use ratatui::style::{Color, Style};
 use ratatui::widgets::{Block, Widget};
 
 use super::spectrum::edges;
-use crate::ui::{accent, braille, dim, wave_color};
+use super::stereo::heat;
+use crate::ui::{braille, dim};
 
 /// Cómo se dibuja (`[interfaz] espectro`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -223,13 +224,7 @@ impl Widget for MasterSpectrumPanel<'_> {
             Look::Spectrogram => {
                 let (cells, peak) = spectrogram(&s.history, plot.width, plot.height);
                 for (i, (&bits, &p)) in cells.iter().zip(&peak).enumerate() {
-                    let color = if p > 0.66 {
-                        accent()
-                    } else if p > 0.33 {
-                        wave_color()
-                    } else {
-                        dim()
-                    };
+                    let color = heat(p);
                     if ascii {
                         const RAMP: [char; 6] = [' ', '.', ':', '-', '=', '#'];
                         let c = RAMP[((p * 5.0).round() as usize).min(5)];
@@ -247,10 +242,11 @@ impl Widget for MasterSpectrumPanel<'_> {
                 let (cells, edge) = dots(&s.levels, plot.width, plot.height, style == Look::Fill);
                 for (i, (&bits, &top)) in cells.iter().zip(&edge).enumerate() {
                     if bits != 0 {
+                        let t = crate::theme::get();
                         let color = if top || style == Look::Line {
-                            accent()
+                            t.spectrum_high
                         } else {
-                            wave_color()
+                            t.spectrum_mid
                         };
                         cell(buf, i, braille(bits), color);
                     }
@@ -264,6 +260,7 @@ impl Widget for MasterSpectrumPanel<'_> {
 fn bars(levels: &[f32], plot: Rect, buf: &mut Buffer, ascii: bool) {
     const BLOCKS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
     let rows = plot.height;
+    let high = crate::theme::get().spectrum_high;
     for x in 0..plot.width {
         let t = (x as f32 + 0.5) / plot.width as f32;
         let eighths = (level_at(levels, t).clamp(0.0, 1.0) * rows as f32 * 8.0).round() as u16;
@@ -279,7 +276,7 @@ fn bars(levels: &[f32], plot: Rect, buf: &mut Buffer, ascii: bool) {
             };
             buf[(plot.x + x, plot.bottom() - 1 - r)]
                 .set_char(ch)
-                .set_fg(accent());
+                .set_fg(high);
         }
     }
 }

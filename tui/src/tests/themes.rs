@@ -152,6 +152,23 @@ fn the_meters_use_each_tier_of_the_theme() {
             clipping: false,
         });
         assert_eq!(low.spans[1].style.fg, Some(t.meter), "{}", spec.name);
+        // Alto sin limitar: el último cuarto en `nivel_alto`.
+        let high = line(MasterView {
+            level: 0.95,
+            limiting: false,
+            clipping: false,
+        });
+        let colors: Vec<_> = high
+            .spans
+            .iter()
+            .filter(|s| s.content.contains('█'))
+            .map(|s| s.style.fg)
+            .collect();
+        if t.meter_high == t.meter {
+            assert_eq!(colors, [Some(t.meter)], "{}", spec.name);
+        } else {
+            assert_eq!(colors, [Some(t.meter), Some(t.meter_high)], "{}", spec.name);
+        }
         let limiting = line(MasterView {
             level: 0.9,
             limiting: true,
@@ -697,5 +714,26 @@ fn each_window_takes_the_theme_or_keeps_its_own() {
     let b = screen(&mut |f| window.draw(f));
     assert_eq!(bg(&b), Color::Rgb(0x30, 0x34, 0x46));
     assert!(text(&b).contains("sigue catppuccin-frappe"), "{}", text(&b));
+    reset();
+}
+
+#[test]
+fn the_mixer_meters_show_the_high_tier_and_the_visuals_their_roles() {
+    use crate::viz::stereo::heat;
+    install("darkvoid", "");
+    let t = theme::get();
+    assert_ne!(t.meter_high, t.meter);
+    // Los tres tramos del espectro y del espectrograma, del tema.
+    assert_eq!(heat(0.1), t.spectrum_low);
+    assert_eq!(heat(0.5), t.spectrum_mid);
+    assert_eq!(heat(0.9), t.spectrum_high);
+    // En sampler, los colores de antes (tenue, onda, acento).
+    install("sampler", "");
+    let t = theme::get();
+    assert_eq!((heat(0.1), heat(0.5), heat(0.9)), (t.dim, t.wave, t.accent));
+    assert_eq!(
+        (t.scope, t.wheel, t.meter_high),
+        (t.accent, t.accent, t.meter)
+    );
     reset();
 }

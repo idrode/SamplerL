@@ -21,7 +21,7 @@ use ratatui::widgets::{Block, Widget};
 use super::master::{AXIS, BIT, DITHER, axis_marks, level_at};
 use super::spectrum::edges;
 use crate::stereo::StereoFrame;
-use crate::ui::{accent, braille, dim, warning_color, wave_color};
+use crate::ui::{accent, braille, dim, warning_color};
 
 /// Cómo se dibuja.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -145,14 +145,16 @@ pub fn mirror_dots(frame: &StereoFrame, width: u16, rows: u16) -> (Vec<u8>, Vec<
     (cells, peak)
 }
 
-/// El color de una intensidad (de 0 a 1).
-fn heat(v: f32) -> Color {
+/// El color de una intensidad (de 0 a 1): los tres tramos del espectro
+/// del tema.
+pub(crate) fn heat(v: f32) -> Color {
+    let t = crate::theme::get();
     if v > 0.66 {
-        accent()
+        t.spectrum_high
     } else if v > 0.33 {
-        wave_color()
+        t.spectrum_mid
     } else {
-        dim()
+        t.spectrum_low
     }
 }
 

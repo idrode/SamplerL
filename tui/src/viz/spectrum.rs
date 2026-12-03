@@ -252,6 +252,7 @@ impl Widget for SpectrumPanel<'_> {
         let ascii = crate::theme::ascii();
         let bands = s.levels.len();
         let rows = inner.height;
+        let high = crate::theme::get().spectrum_high;
         for x in 0..inner.width {
             let band = (x as usize * bands / inner.width as usize).min(bands - 1);
             let eighths = (s.levels[band] * rows as f32 * 8.0).round() as u16;
@@ -263,7 +264,7 @@ impl Widget for SpectrumPanel<'_> {
                     BLOCKS[fill]
                 };
                 let color = if r + 1 == rows { accent() } else { dim() };
-                let style = Style::new().fg(if fill > 0 { accent() } else { color });
+                let style = Style::new().fg(if fill > 0 { high } else { color });
                 buf.set_string(inner.x + x, inner.bottom() - 1 - r, ch.to_string(), style);
             }
         }
