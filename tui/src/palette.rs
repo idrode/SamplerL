@@ -908,7 +908,7 @@ pub const ACTIONS: &[ActionDef] = &[
     ActionDef {
         action: Action::EditorPalette,
         name: "Paleta del editor: la siguiente",
-        description: "Los colores de sintaxis del editor con la paleta siguiente (oscura, clara, contraste, catppuccin-latte, catppuccin-frappe) en esta sesión, sin reiniciar (la de siempre, `[editor] paleta`)",
+        description: "Los colores de sintaxis del editor con la paleta siguiente (la del tema, oscura, clara, contraste, catppuccin-latte, catppuccin-frappe, darkvoid) en esta sesión, sin reiniciar (la de siempre, `[editor] paleta`)",
         keys: "",
     },
     ActionDef {

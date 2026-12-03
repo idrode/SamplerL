@@ -1432,7 +1432,7 @@ acciones nuevas van en la paleta en vez de en atajos de teclado.
 | Mover el flotante a la derecha | Dos columnas a la derecha | Alt-Shift-→ |
 | Onda: puntos o barras | Dibuja la onda de los samples con puntos Braille o con barras de bloques en esta sesión (la de siempre, `[interfaz] onda`) | — |
 | Tema | Elige el tema de toda la interfaz en una lista: se ve al moverse, Enter lo deja y lo guarda en `[tema] nombre` de config.toml, Esc vuelve al de antes | — |
-| Paleta del editor: la siguiente | Los colores de sintaxis del editor con la paleta siguiente (oscura, clara, contraste, catppuccin-latte, catppuccin-frappe) en esta sesión, sin reiniciar (la de siempre, `[editor] paleta`) | — |
+| Paleta del editor: la siguiente | Los colores de sintaxis del editor con la paleta siguiente (la del tema, oscura, clara, contraste, catppuccin-latte, catppuccin-frappe, darkvoid) en esta sesión, sin reiniciar (la de siempre, `[editor] paleta`) | — |
 | Espectro: otro dibujo | El espectro del master en relleno, en línea, en barras o como espectrograma, por turno, en esta sesión (el de siempre, `[interfaz] espectro`) | — |
 | Scope y espectro del master | Enseña o quita el scope y el espectro del master como pestañas; apagados no cuestan nada (ni el motor copia, ni se calcula la FFT) | Alt-M |
 | Menús | Abre la barra de menús: ←→ menú, ↑↓ entrada, Enter ejecuta, la letra subrayada abre su menú | F10 |
@@ -2020,11 +2020,11 @@ paleta de 256.
 | `ajuste_pausa_ms` | la pausa sin eventos, en ms, que termina un gesto (de 100 a 3000): todo el gesto es un paso de deshacer | `400` |
 | `ajuste_aceleracion` | más deprisa, más cambio: con los pasos de la rueda muy seguidos, cada uno cuenta por dos o por cuatro (`true`/`false`) | `false` |
 | `sintaxis` | colorear el código según la paleta (`true`/`false`); con `NO_COLOR` o en ASCII, nunca | `true` |
-| `paleta` | la paleta de colores de sintaxis: `"oscura"`, `"clara"`, `"contraste"`, `"catppuccin-latte"` o `"catppuccin-frappe"` (Ver › Editor › «Paleta del editor: la siguiente» la cambia en la sesión); los colores sueltos, en `[colores.sintaxis]` | `"oscura"` |
+| `paleta` | la paleta de colores de sintaxis: `"tema"` (la del tema de `[tema] nombre`: el editor sigue al tema) o una fija, `"oscura"` (la de `sampler`), `"clara"`, `"contraste"`, `"catppuccin-latte"`, `"catppuccin-frappe"` o `"darkvoid"` (Ver › Editor › «Paleta del editor: la siguiente» la cambia en la sesión); los colores sueltos, en `[colores.sintaxis]` | `"tema"` |
 | `sintaxis_colores` | cuántos colores tiene la terminal para la sintaxis: `"auto"` (truecolor si `COLORTERM` lo dice; 16 con un `TERM` de consola como `linux`; si no, 256), `"truecolor"`, `"256"` o `"16"` | `"auto"` |
 | `sintaxis_negrita` | palabras clave en negrita (y, con 16 colores, también las funciones de la API) (`true`/`false`) | `true` |
 | `sintaxis_cursiva` | comentarios en cursiva (`true`/`false`; algunas terminales no la dibujan bien) | `true` |
-| `fondo` | el fondo del editor con las paletas que traen el suyo (`clara`, `contraste`, `catppuccin-latte`, `catppuccin-frappe`): `"paleta"` lo pinta en todo el editor (margen y líneas vacías incluidos) o `"terminal"` deja el de la terminal. Con `catppuccin-latte` (o `clara`) hace falta el de la paleta: sus colores no se leen sobre una terminal oscura, y con `"terminal"` se avisa | `"paleta"` |
+| `fondo` | el fondo del editor con las paletas que traen el suyo (`clara`, `contraste`, `catppuccin-latte`, `catppuccin-frappe`, `darkvoid`): `"paleta"` lo pinta en todo el editor (margen y líneas vacías incluidos) o `"terminal"` deja el de la terminal. Sin escribirlo, sigue a `[tema] fondo`. Con `catppuccin-latte` (o `clara`) hace falta el de la paleta: sus colores no se leen sobre una terminal oscura, y con `"terminal"` se avisa | el de `[tema] fondo` |
 
 | En `[resaltado]` | Para | Por defecto |
 | --- | --- | --- |

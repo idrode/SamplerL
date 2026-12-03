@@ -403,3 +403,51 @@ fn darkvoid_hex_match_the_analysed_repository() {
     let palette = crate::syntax::palette("darkvoid").unwrap();
     assert_eq!(palette.background, Some((0x1c, 0x1c, 0x1c)));
 }
+
+#[test]
+fn the_editor_follows_the_theme_unless_a_palette_is_fixed() {
+    use script::syntax::Class;
+    let (_, mut app, _engine) = open("themes_editor", Some("bpm(120)\n-- nota\n"));
+    let config = install("darkvoid", "");
+    app.set_config(&config);
+    let buffer = draw(&mut app, 100, 30);
+    let (x, y) = find(&buffer, "bpm(120)").unwrap();
+    // La función de la API, en el gris de `func` de darkvoid y en negrita,
+    // sobre su fondo.
+    // (La primera letra tiene el cursor encima.)
+    assert_eq!(buffer[(x + 1, y)].fg, Color::Rgb(0xe1, 0xe1, 0xe1));
+    assert!(buffer[(x + 1, y)].modifier.contains(Modifier::BOLD));
+    // La línea del cursor, en la suya (darkvoid no la define: derivada).
+    assert_eq!(buffer[(x + 10, y)].bg, Color::Rgb(0x26, 0x26, 0x26));
+    let (x, y) = find(&buffer, "-- nota").unwrap();
+    assert_eq!(buffer[(x + 10, y)].bg, Color::Rgb(0x1c, 0x1c, 0x1c));
+    assert_eq!(buffer[(x, y)].fg, Color::Rgb(0x58, 0x58, 0x58));
+    assert!(buffer[(x, y)].modifier.contains(Modifier::ITALIC));
+    // Una paleta fija se respeta sobre el tema (Frappé sobre darkvoid).
+    let config = install("darkvoid", "[editor]\npaleta = \"catppuccin-frappe\"\n");
+    app.set_config(&config);
+    let buffer = draw(&mut app, 100, 30);
+    let (x, y) = find(&buffer, "bpm(120)").unwrap();
+    assert_eq!(buffer[(x + 1, y)].fg, Color::Rgb(0x8c, 0xaa, 0xee));
+    let (x, y) = find(&buffer, "-- nota").unwrap();
+    assert_eq!(buffer[(x + 10, y)].bg, Color::Rgb(0x30, 0x34, 0x46));
+    // Y con `paleta = "tema"` (lo de por defecto) vuelve a seguirlo; el
+    // selector cambia también el editor.
+    let config = install("darkvoid", "[editor]\npaleta = \"tema\"\n");
+    app.set_config(&config);
+    theme::switch("sampler").unwrap();
+    let buffer = draw(&mut app, 100, 30);
+    let (x, y) = find(&buffer, "bpm(120)").unwrap();
+    assert_eq!(
+        buffer[(x + 1, y)].fg,
+        theme::get().syntax.style(Class::Api).fg.unwrap()
+    );
+    let (x, y) = find(&buffer, "-- nota").unwrap();
+    assert_eq!(buffer[(x + 10, y)].bg, Color::Reset);
+    // El flotante, con el fondo de los flotantes del tema.
+    install("darkvoid", "");
+    let _ = app.run_action(Action::FloatEditor);
+    let buffer = draw(&mut app, 120, 40);
+    assert!(buffer.content.iter().all(|c| c.bg != Color::Reset));
+    reset();
+}

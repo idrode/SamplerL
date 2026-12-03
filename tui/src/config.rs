@@ -1257,8 +1257,8 @@ const EDITOR_KEYS: &[(&str, &str, &str)] = &[
     ),
     (
         "paleta",
-        "la paleta de colores de sintaxis: `\"oscura\"`, `\"clara\"`, `\"contraste\"`, `\"catppuccin-latte\"` o `\"catppuccin-frappe\"` (Ver › Editor › «Paleta del editor: la siguiente» la cambia en la sesión); los colores sueltos, en `[colores.sintaxis]`",
-        "`\"oscura\"`",
+        "la paleta de colores de sintaxis: `\"tema\"` (la del tema de `[tema] nombre`: el editor sigue al tema) o una fija, `\"oscura\"` (la de `sampler`), `\"clara\"`, `\"contraste\"`, `\"catppuccin-latte\"`, `\"catppuccin-frappe\"` o `\"darkvoid\"` (Ver › Editor › «Paleta del editor: la siguiente» la cambia en la sesión); los colores sueltos, en `[colores.sintaxis]`",
+        "`\"tema\"`",
     ),
     (
         "sintaxis_colores",
@@ -1277,8 +1277,8 @@ const EDITOR_KEYS: &[(&str, &str, &str)] = &[
     ),
     (
         "fondo",
-        "el fondo del editor con las paletas que traen el suyo (`clara`, `contraste`, `catppuccin-latte`, `catppuccin-frappe`): `\"paleta\"` lo pinta en todo el editor (margen y líneas vacías incluidos) o `\"terminal\"` deja el de la terminal. Con `catppuccin-latte` (o `clara`) hace falta el de la paleta: sus colores no se leen sobre una terminal oscura, y con `\"terminal\"` se avisa",
-        "`\"paleta\"`",
+        "el fondo del editor con las paletas que traen el suyo (`clara`, `contraste`, `catppuccin-latte`, `catppuccin-frappe`, `darkvoid`): `\"paleta\"` lo pinta en todo el editor (margen y líneas vacías incluidos) o `\"terminal\"` deja el de la terminal. Sin escribirlo, sigue a `[tema] fondo`. Con `catppuccin-latte` (o `clara`) hace falta el de la paleta: sus colores no se leen sobre una terminal oscura, y con `\"terminal\"` se avisa",
+        "el de `[tema] fondo`",
     ),
 ];
 
