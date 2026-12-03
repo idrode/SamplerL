@@ -143,8 +143,82 @@ pub const SAMPLER: Spec = Spec {
     syntax: Some(&syntax::PALETTES[0]),
 };
 
+/// darkvoid (<https://github.com/darkvoid-theme/darkvoid.nvim>, MIT, © 2024
+/// aliqyanabid): casi monocromo, grises sobre `#1c1c1c` con un verde y una
+/// lima. Los colores, de [`super::darkvoid`]; cómo se reparten (y los
+/// derivados), en `docs/TEMAS-ESTADO.md`.
+pub const DARKVOID: Spec = {
+    use super::darkvoid::{DARKVOID as D, c};
+    Spec {
+        name: "darkvoid",
+        description: "oscuro y casi monocromo: grises sobre #1c1c1c con un verde y una lima (darkvoid.nvim, MIT)",
+        light: false,
+        base: Base {
+            bg: c(D.bg),
+            fg: c(D.fg),
+            border: c(D.border),
+            accent: c(D.operator),
+            accent2: c(D.cursor),
+            ok: c(D.added),
+            warning: c(D.changed),
+            error: c(D.error),
+            info: c(D.info),
+            selection: c(D.visual),
+            cursor: c(D.cursor),
+            tracks: [
+                c(D.operator),
+                c(D.cursor),
+                c(D.bool),
+                c(D.info),
+                c(D.error),
+                c(D.changed),
+                c(D.constant),
+                c(D.kw),
+            ],
+        },
+        roles: &[
+            (Role::BgPopup, c(D.pmenu_bg)),
+            (Role::Header, c(D.line_nr)),
+            (Role::HeaderFg, c(D.bracket)),
+            (Role::LineNumber, c(D.comment)),
+            (Role::Diagnostic, c(D.removed)),
+            (Role::Search, c(D.search_highlight)),
+            (Role::OnPlaying, c(D.kw)),
+            (Role::MeterHigh, c(D.cursor)),
+            (Role::RollScale, c(D.eob)),
+        ],
+        ansi: &[
+            (Role::Bg, Color::Black),
+            (Role::Fg, Color::Gray),
+            (Role::BgPanel, Color::Black),
+            (Role::BgPopup, Color::Black),
+            (Role::Dim, Color::DarkGray),
+            (Role::Border, Color::DarkGray),
+            (Role::Accent, Color::LightGreen),
+            (Role::Accent2, Color::LightYellow),
+            (Role::OnAccent, Color::Black),
+            (Role::BorderFocus, Color::LightGreen),
+            (Role::Header, Color::DarkGray),
+            (Role::HeaderFg, Color::White),
+            (Role::Selection, Color::DarkGray),
+            (Role::Cursor, Color::LightGreen),
+            (Role::Good, Color::LightGreen),
+            (Role::Warning, Color::LightYellow),
+            (Role::Error, Color::LightRed),
+            (Role::Info, Color::LightBlue),
+            (Role::Playing, Color::Green),
+            (Role::OnPlaying, Color::White),
+            (Role::Gap, Color::Red),
+            (Role::Suggestion, Color::Green),
+            (Role::RollTonic, Color::DarkGray),
+            (Role::RollScale, Color::Black),
+        ],
+        syntax: Some(&syntax::PALETTES[5]),
+    }
+};
+
 /// Los temas que hay; el primero, el de por defecto.
-pub const THEMES: &[&Spec] = &[&SAMPLER];
+pub const THEMES: &[&Spec] = &[&DARKVOID, &SAMPLER];
 
 /// El nombre del tema por defecto.
 pub const DEFAULT: &str = THEMES[0].name;

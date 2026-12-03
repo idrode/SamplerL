@@ -442,6 +442,9 @@ pub fn draw_popups(frame: &mut Frame, view: &ViewModel, popup: Option<Rect>) {
     if let Some(picker) = &view.versions {
         frame.render_widget(BlockPickerPopup(picker), picker_area(frame.area(), picker));
     }
+    if let Some(picker) = &view.themes {
+        frame.render_widget(BlockPickerPopup(picker), picker_area(frame.area(), picker));
+    }
     if let Some(picker) = &view.masking {
         frame.render_widget(BlockPickerPopup(picker), picker_area(frame.area(), picker));
     }

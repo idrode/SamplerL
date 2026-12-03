@@ -54,6 +54,8 @@ pub struct ViewModel {
     pub block_picker: Option<BlockPickerView>,
     /// Selector de versiones del historial abierto (como el de bloques).
     pub versions: Option<BlockPickerView>,
+    /// El selector de temas abierto.
+    pub themes: Option<BlockPickerView>,
     /// Informe de choques de frecuencia abierto.
     pub masking: Option<BlockPickerView>,
     /// Tabla del último análisis de choques, si se ha hecho (la ventana

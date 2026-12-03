@@ -162,12 +162,22 @@ fn depth_degrades_and_styles_can_be_turned_off() {
 #[test]
 fn config_picks_the_palette_and_loose_colors() {
     use crate::config::Config;
-    // Una configuración antigua, sin nada de sintaxis: como siempre y con
-    // la paleta por defecto.
+    // Una configuración antigua, sin nada de sintaxis ni de tema: arranca
+    // con darkvoid, y el editor sigue a su paleta.
     let old = "[colores]\nacento = \"magenta\"\n[editor]\npareja = false\n";
     let config = Config::parse(old, false, "c");
     assert!(config.warnings.is_empty(), "{:?}", config.warnings);
     assert_eq!(config.theme.accent, Color::Magenta);
+    assert_eq!(
+        config.theme.syntax,
+        SyntaxTheme::build_with(
+            &SyntaxConfig::default(),
+            palette("darkvoid").unwrap(),
+            Depth::Colors256
+        )
+    );
+    // Con `sampler`, la de siempre.
+    let config = Config::parse(&format!("[tema]\nnombre = \"sampler\"\n{old}"), false, "c");
     assert_eq!(config.theme.syntax, SyntaxTheme::default());
     // Paleta y colores sueltos, en cualquier orden (los colores antes que
     // la paleta).
@@ -214,14 +224,17 @@ fn config_picks_the_palette_and_loose_colors() {
     );
     assert_eq!(config.warnings.len(), 5, "{:#?}", config.warnings);
     assert!(config.warnings[0].contains("«brillo» no existe (hay: palabra_clave"));
-    assert_eq!(config.theme.syntax, SyntaxTheme::default());
+    assert_eq!(
+        config.theme.syntax,
+        Config::parse("", false, "c").theme.syntax
+    );
     let config = Config::parse("[colores]\nsintaxis = 3\n", false, "c");
     assert_eq!(
         config.warnings,
         ["[colores] sintaxis: tendría que ser una sección [colores.sintaxis]"]
     );
     // NO_COLOR: sin colores de sintaxis.
-    let mut config = Config::parse("", false, "c");
+    let mut config = Config::parse("[tema]\nnombre = \"sampler\"\n", false, "c");
     config.resolve_syntax(false, Some("xterm-256color"), true);
     assert!(!config.theme.syntax.on);
     // Una terminal de 16 colores.

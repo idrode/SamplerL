@@ -86,7 +86,7 @@ pub fn menu_of(action: Action) -> Option<Menu> {
         | AnalyzeMasking | LiveClashes | Focus(_) | ToggleExplorer | RefreshFiles
         | EditorTaller | EditorShorter | Wider | Narrower | MaximizeEditor | FloatEditor
         | FloatUp | FloatDown | FloatLeft | FloatRight | WaveStyle | EditorPalette
-        | SpectrumStyle | MasterViz => Menu::View,
+        | SpectrumStyle | MasterViz | ThemePicker => Menu::View,
         EditorWindow | EditorBack | RollWindow | RollBack | Devices | RefreshDevices
         | DevicesWindow | DevicesBack | SpectrumWindow | SpectrumBack => Menu::Windows,
         TerminalInfo => Menu::Help,

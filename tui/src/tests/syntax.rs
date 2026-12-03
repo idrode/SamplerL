@@ -549,8 +549,8 @@ fn the_editor_palette_changes_live_without_restarting() {
         api(&mut app),
         (Color::Rgb(0x5f, 0xff, 0xff), Color::Rgb(0, 0, 0))
     );
-    // contraste → catppuccin-latte → catppuccin-frappe → la del tema
-    // (`sampler`: oscura).
+    // contraste → catppuccin-latte → catppuccin-frappe → darkvoid → la del
+    // tema (`sampler`: oscura).
     let _ = app.run_action(Action::EditorPalette);
     assert!(app.view().message.contains("catppuccin-latte"));
     assert_eq!(
@@ -562,6 +562,8 @@ fn the_editor_palette_changes_live_without_restarting() {
         api(&mut app),
         (Color::Rgb(0x8c, 0xaa, 0xee), Color::Rgb(0x30, 0x34, 0x46))
     );
+    let _ = app.run_action(Action::EditorPalette);
+    assert!(app.view().message.contains("darkvoid"));
     let _ = app.run_action(Action::EditorPalette);
     assert!(app.view().message.contains("la del tema (sampler)"));
     assert_eq!(api(&mut app), (Color::Rgb(0x5f, 0xd7, 0xff), Color::Reset));

@@ -194,6 +194,16 @@ struct BlockPicker {
     armed: Option<String>,
 }
 
+/// Selector de temas abierto: el tema se ve al moverse por la lista;
+/// Enter lo deja (y lo guarda) y Esc vuelve al de antes.
+struct ThemePicker {
+    selected: usize,
+    /// Los temas, en el orden de la lista.
+    names: Vec<&'static str>,
+    /// Los ajustes de antes de abrirlo (Esc vuelve a ellos).
+    original: crate::theme::Settings,
+}
+
 /// Selector de versiones del historial abierto.
 struct VersionPicker {
     query: String,
@@ -453,6 +463,8 @@ pub struct App {
     /// nada) y el selector de versiones abierto.
     history_root: Option<PathBuf>,
     versions: Option<VersionPicker>,
+    /// El selector de temas abierto.
+    theme_picker: Option<ThemePicker>,
     /// Informe de choques de frecuencia abierto.
     masking: Option<MaskingPicker>,
     /// El último análisis de choques (también sin choques) y cuántas
@@ -687,6 +699,7 @@ impl App {
             block_picker: None,
             history_root: None,
             versions: None,
+            theme_picker: None,
             masking: None,
             last_masking: None,
             loads: 0,
@@ -3670,6 +3683,96 @@ impl App {
 
     /// Abre el selector de versiones: las del historial, de la más nueva a
     /// la más antigua, con su texto.
+    /// Abre el selector de temas en el tema que hay.
+    pub fn open_theme_picker(&mut self) {
+        let names = crate::theme::themes::names();
+        let original = crate::theme::settings();
+        let selected = names.iter().position(|n| *n == original.name).unwrap_or(0);
+        self.theme_picker = Some(ThemePicker {
+            selected,
+            names,
+            original,
+        });
+    }
+
+    /// Tecla con el selector de temas abierto: las flechas cambian de tema
+    /// (se ve ya), Enter lo deja y lo guarda en `config.toml`, Esc vuelve
+    /// al de antes.
+    fn handle_theme_picker(&mut self, input: Input) -> Flow {
+        let Some(picker) = &mut self.theme_picker else {
+            return Flow::Continue;
+        };
+        let count = picker.names.len();
+        let moved = match input.key {
+            Key::Esc => {
+                let picker = self.theme_picker.take().unwrap();
+                let name = picker.original.name.clone();
+                crate::theme::install(picker.original);
+                self.theme_changed();
+                self.message = format!("tema: {name} (sin cambios)");
+                return Flow::Continue;
+            }
+            Key::Enter => {
+                let picker = self.theme_picker.take().unwrap();
+                let name = picker.names[picker.selected];
+                self.confirm_theme(name);
+                return Flow::Continue;
+            }
+            Key::Up | Key::Char('k') if count > 0 => {
+                picker.selected = (picker.selected + count - 1) % count;
+                true
+            }
+            Key::Down | Key::Char('j') if count > 0 => {
+                picker.selected = (picker.selected + 1) % count;
+                true
+            }
+            Key::Home => {
+                picker.selected = 0;
+                true
+            }
+            Key::End if count > 0 => {
+                picker.selected = count - 1;
+                true
+            }
+            _ => false,
+        };
+        if moved {
+            let name = picker.names[picker.selected];
+            if crate::theme::switch(name).is_ok() {
+                self.theme_changed();
+            }
+        }
+        Flow::Continue
+    }
+
+    /// Deja el tema `name` y lo guarda en `[tema] nombre` de `config.toml`
+    /// (solo esa línea).
+    pub fn confirm_theme(&mut self, name: &str) {
+        if let Err(e) = crate::theme::switch(name) {
+            self.message = e;
+            return;
+        }
+        self.theme_changed();
+        let warning = crate::theme::settings().warning();
+        self.message = format!("tema: {name}");
+        if let Some(path) = self.devices_config.clone() {
+            match crate::config::save_theme(&path, name) {
+                Ok(()) => self.message = format!("tema: {name} (guardado en {})", path.display()),
+                Err(e) => self.message = format!("tema: {name} (no se pudo guardar: {e})"),
+            }
+        }
+        if let Some(warning) = warning {
+            self.message = format!("{} · ⚠ {warning}", self.message);
+        }
+    }
+
+    /// El tema ha cambiado: lo que guarda colores ya resueltos se rehace y
+    /// las ventanas aparte se enteran.
+    pub(crate) fn theme_changed(&mut self) {
+        self.syntax_config = crate::theme::settings().syntax;
+        self.viz_cache.replace(None);
+    }
+
     pub fn open_versions(&mut self) {
         let Some(history) = self.history() else {
             self.message = "sin historial (no hay carpeta de estado)".into();
@@ -4298,6 +4401,7 @@ impl App {
                 };
             }
             Action::EditorPalette => self.next_editor_palette(),
+            Action::ThemePicker => self.open_theme_picker(),
             Action::SpectrumStyle => {
                 use crate::viz::master::Look;
                 self.spectrum_look = match self.spectrum_look {
@@ -4795,6 +4899,9 @@ impl App {
         }
         if self.versions.is_some() {
             return self.handle_versions(input);
+        }
+        if self.theme_picker.is_some() {
+            return self.handle_theme_picker(input);
         }
         if self.masking.is_some() {
             return self.handle_masking(input);
@@ -5637,6 +5744,44 @@ impl App {
                     preview: selected.map_or_else(Vec::new, |b| {
                         b.preview().lines().map(String::from).collect()
                     }),
+                }
+            }),
+            themes: self.theme_picker.as_ref().map(|p| {
+                let theme = crate::theme::get();
+                let spec = crate::theme::themes::find(p.names[p.selected]);
+                BlockPickerView {
+                    title: "tema (Enter lo deja y lo guarda; Esc vuelve al de antes)".into(),
+                    confirm: String::new(),
+                    query: String::new(),
+                    items: p
+                        .names
+                        .iter()
+                        .map(|name| {
+                            let spec = crate::theme::themes::find(name);
+                            (
+                                name.to_string(),
+                                if spec.is_some_and(|s| s.light) {
+                                    "claro".into()
+                                } else {
+                                    "oscuro".into()
+                                },
+                                if *name == p.original.name {
+                                    "el de antes".into()
+                                } else {
+                                    String::new()
+                                },
+                            )
+                        })
+                        .collect(),
+                    selected: p.selected,
+                    description: spec.map_or(String::new(), |s| s.description.to_string()),
+                    preview: vec![
+                        format!("viendo: {}", theme.name),
+                        format!(
+                            "fondo: {}",
+                            if theme.fill { "el del tema" } else { "el de la terminal" }
+                        ),
+                    ],
                 }
             }),
             versions: self.versions.as_ref().map(|p| {

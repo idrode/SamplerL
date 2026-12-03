@@ -2943,6 +2943,7 @@ mod stretch;
 mod swap;
 mod syntax;
 mod tempo;
+mod themes;
 mod tracker_edit;
 mod tracker_rows;
 mod transport;

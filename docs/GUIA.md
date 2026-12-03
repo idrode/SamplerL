@@ -1431,6 +1431,7 @@ acciones nuevas van en la paleta en vez de en atajos de teclado.
 | Mover el flotante a la izquierda | Dos columnas a la izquierda | Alt-Shift-← |
 | Mover el flotante a la derecha | Dos columnas a la derecha | Alt-Shift-→ |
 | Onda: puntos o barras | Dibuja la onda de los samples con puntos Braille o con barras de bloques en esta sesión (la de siempre, `[interfaz] onda`) | — |
+| Tema | Elige el tema de toda la interfaz en una lista: se ve al moverse, Enter lo deja y lo guarda en `[tema] nombre` de config.toml, Esc vuelve al de antes | — |
 | Paleta del editor: la siguiente | Los colores de sintaxis del editor con la paleta siguiente (oscura, clara, contraste, catppuccin-latte, catppuccin-frappe) en esta sesión, sin reiniciar (la de siempre, `[editor] paleta`) | — |
 | Espectro: otro dibujo | El espectro del master en relleno, en línea, en barras o como espectrograma, por turno, en esta sesión (el de siempre, `[interfaz] espectro`) | — |
 | Scope y espectro del master | Enseña o quita el scope y el espectro del master como pestañas; apagados no cuestan nada (ni el motor copia, ni se calcula la FFT) | Alt-M |
@@ -1847,6 +1848,7 @@ paleta de 256.
 | En `[teclas]` | Acción | Por defecto |
 | --- | --- | --- |
 | `paleta` | Abrir la paleta de comandos (F1 la abre siempre) | `f1` |
+| `tema` | Tema | — |
 | `guardar` | Guardar y cargar | `ctrl-s` |
 | `cargar` | Cargar sin guardar | `ctrl-l`, `f5` |
 | `marcha` | Marcha / paro | `ctrl-space`, `ctrl-t`, `f8` |

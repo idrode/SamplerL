@@ -129,7 +129,7 @@ impl Fill {
 
 /// Las paletas incluidas; la primera, la de `[editor] paleta` por defecto
 /// cuando no sigue al tema.
-pub const PALETTES: [Palette; 5] = [
+pub const PALETTES: [Palette; 6] = [
     Palette {
         name: "oscura",
         description: "la de siempre: los colores de la paleta de 256 que ya usa la interfaz (el celeste del acento en la API, los del resaltado en vivo en la notación), sobre el fondo oscuro de la terminal",
@@ -257,6 +257,86 @@ pub const PALETTES: [Palette; 5] = [
         FRAPPE_EXCEPTIONS,
         FRAPPE_16,
     ),
+    DARKVOID,
+];
+
+/// La de darkvoid (<https://github.com/darkvoid-theme/darkvoid.nvim>, MIT,
+/// © 2024 aliqyanabid): sus grises y sus pocos acentos sobre su fondo
+/// `#1c1c1c`, que pinta ella misma. La asignación, en
+/// `docs/TEMAS-ESTADO.md`; las clases del mismo color se separan con
+/// negrita y cursiva.
+const DARKVOID: Palette = {
+    use crate::theme::darkvoid::DARKVOID as D;
+    const fn p(rgb: u32, ansi: Color) -> Paint {
+        rgb_ansi(rgb, ansi)
+    }
+    Palette {
+        name: "darkvoid",
+        description: "darkvoid (oscura, casi monocroma, de github.com/darkvoid-theme/darkvoid.nvim, MIT): sus grises y su verde sobre su fondo #1c1c1c, que pinta ella misma",
+        reference: catppuccin::rgb(D.bg),
+        background: Some(catppuccin::rgb(D.bg)),
+        text: Some(catppuccin::rgb(D.fg)),
+        min_contrast: 4.5,
+        exceptions: DARKVOID_EXCEPTIONS,
+        light: false,
+        styles: &[
+            (Class::Api, Modifier::BOLD),
+            (Class::Definition, Modifier::ITALIC),
+            (Class::Accent, Modifier::BOLD),
+        ],
+        colors: [
+            p(D.kw, Color::White),            // palabra_clave
+            p(D.bool, Color::Cyan),           // constante
+            p(D.comment, Color::DarkGray),    // comentario
+            p(D.string, Color::Gray),         // cadena
+            p(D.constant, Color::LightCyan),  // numero
+            p(D.operator, Color::LightGreen), // operador
+            p(D.bracket, Color::White),       // separador
+            p(D.bracket, Color::White),       // delimitador
+            p(D.func, Color::Gray),           // funcion_api
+            p(D.func, Color::White),          // funcion
+            p(D.type_, Color::Gray),          // biblioteca
+            p(D.type_builtin, Color::Gray),   // parametro
+            p(D.identifier, Color::Gray),     // clave
+            p(D.func, Color::White),          // definicion
+            PLAIN,                            // variable
+            p(D.constant, Color::Cyan),       // nota
+            p(D.comment, Color::DarkGray),    // silencio
+            p(D.operator, Color::LightGreen), // acento
+            p(D.operator, Color::LightGreen), // legato
+            p(D.bool, Color::Cyan),           // corte
+            p(D.preprocessor, Color::Blue),   // efecto_paso
+            p(D.operator, Color::LightGreen), // modificador
+            p(D.error, Color::LightRed),      // invalido
+        ],
+        editor: Some(EditorColors {
+            line_number: p(D.comment, Color::DarkGray),
+            line_number_current: p(D.cursor, Color::LightGreen),
+            current_line: p(DARKVOID_CURRENT_LINE, Color::Black),
+            cursor: p(D.cursor, Color::LightGreen),
+            cursor_text: p(D.bg, Color::Black),
+            selection: p(D.visual, Color::DarkGray),
+            search: p(D.search_highlight, Color::LightGreen),
+            search_text: p(D.pmenu_bg, Color::Black),
+            error: p(D.error, Color::LightRed),
+            warning: p(D.warning, Color::Yellow),
+            hint: p(D.hint, Color::Green),
+        }),
+    }
+};
+
+/// La línea del cursor de darkvoid, que no la define: la mezcla de su
+/// fondo y su `visual`, a medias (derivada, no oficial).
+pub const DARKVOID_CURRENT_LINE: u32 = 0x262626;
+
+/// Las clases de darkvoid que no llegan a 4,5:1 sobre `#1c1c1c` con su
+/// color oficial, con el mínimo que cumplen (en truecolor y en 256): el
+/// comentario y el silencio (`comment`, `#585858`, 2,40:1) y el efecto del
+/// paso (`preprocessor`, `#6a7a8a`, 3,87:1).
+const DARKVOID_EXCEPTIONS: &[(Class, f64)] = &[
+    (Class::Comment, 2.3),
+    (Class::Rest, 2.3),
+    (Class::StepFx, 3.5),
 ];
 
 /// Clases de Latte que no llegan a `min_contrast` (4,5:1) sobre `base`

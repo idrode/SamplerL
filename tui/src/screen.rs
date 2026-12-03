@@ -494,7 +494,7 @@ impl Widget for Header<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let view = self.0;
         let theme = crate::theme::get();
-        buf.set_style(area, Style::new().bg(theme.header));
+        buf.set_style(area, Style::new().bg(theme.header).fg(theme.header_fg));
         let mut left = ui::transport_line(view);
         if let Some(error) = &view.error {
             let at = error.line.map_or(String::new(), |l| format!(" l.{l}"));

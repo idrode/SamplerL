@@ -17,6 +17,7 @@ use ratatui::widgets::Widget;
 
 use crate::syntax::{Depth, SyntaxConfig, SyntaxTheme};
 
+pub mod darkvoid;
 pub mod roles;
 pub mod themes;
 
@@ -524,7 +525,6 @@ pub fn update(change: impl FnOnce(&mut Settings)) {
     install(settings);
 }
 
-#[allow(dead_code)]
 /// Cambia al tema `name` (con las mismas sobrescrituras); si no existe, no
 /// cambia nada y lo dice.
 pub fn switch(name: &str) -> Result<(), String> {

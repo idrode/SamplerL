@@ -39,6 +39,7 @@ pub enum Bound {
 /// defecto.
 pub const BINDABLE: &[(&str, Bound, &[&str])] = &[
     ("paleta", Bound::Palette, &["f1"]),
+    ("tema", Bound::Action(Action::ThemePicker), &[]),
     ("guardar", Bound::Action(Action::SaveAndLoad), &["ctrl-s"]),
     ("cargar", Bound::Action(Action::Load), &["ctrl-l", "f5"]),
     (
@@ -2478,6 +2479,126 @@ pub fn save_devices(path: &Path, choice: &crate::devices::Choice) -> std::io::Re
     script::atomic::write(path, updated)
 }
 
+/// Guarda el tema elegido en `[tema] nombre` de `config.toml`, sin tocar
+/// nada más (comentarios y orden incluidos). Si la clave está escrita de
+/// una forma que no se puede cambiar sin riesgo (en línea, con puntos), no
+/// lo toca y lo dice.
+pub fn save_theme(path: &Path, name: &str) -> std::io::Result<()> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    let updated = with_theme(&text, name).map_err(std::io::Error::other)?;
+    if updated == text {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    script::atomic::write(path, updated)
+}
+
+/// El texto de un `config.toml` con `[tema] nombre = name`: cambia solo esa
+/// línea (o la añade al principio de `[tema]`, o añade la sección al
+/// final). El resultado se vuelve a leer: si no dice `name` o cambia
+/// alguna otra cosa, es un error y el archivo no se toca.
+pub fn with_theme(text: &str, name: &str) -> Result<String, String> {
+    let header = |line: &str| {
+        let line = line.trim();
+        let line = line.split('#').next().unwrap_or("").trim();
+        line.starts_with('[')
+            .then(|| line.trim_matches(['[', ']']).trim().to_string())
+    };
+    let entry = format!("nombre = {}", toml_string(name));
+    let mut lines: Vec<String> = text.lines().map(String::from).collect();
+    let section = lines
+        .iter()
+        .position(|l| header(l).as_deref() == Some("tema"));
+    let out = match section {
+        None => {
+            let mut out = text.to_string();
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str("[tema]\n");
+            out.push_str(&entry);
+            out.push('\n');
+            out
+        }
+        Some(start) => {
+            let end = lines[start + 1..]
+                .iter()
+                .position(|l| header(l).is_some())
+                .map_or(lines.len(), |i| start + 1 + i);
+            let key = lines[start + 1..end].iter().position(|l| {
+                l.split_once('=')
+                    .is_some_and(|(k, _)| k.trim().trim_matches('"') == "nombre")
+            });
+            match key {
+                Some(i) => {
+                    let line = &lines[start + 1 + i];
+                    // Lo que haya detrás del valor (un comentario), se
+                    // conserva.
+                    let comment = line
+                        .split_once('=')
+                        .and_then(|(_, v)| comment_of(v))
+                        .map_or(String::new(), |c| format!(" {c}"));
+                    let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
+                    lines[start + 1 + i] = format!("{indent}{entry}{comment}");
+                }
+                None => lines.insert(start + 1, entry.clone()),
+            }
+            let mut out = lines.join("\n");
+            if text.ends_with('\n') || text.is_empty() {
+                out.push('\n');
+            }
+            out
+        }
+    };
+    // Se comprueba leyéndolo: dice el nombre, y lo demás no cambia.
+    let before: toml::Table = text.parse().map_err(|e: toml::de::Error| {
+        format!("config.toml no se lee ({}); no se toca", e.message())
+    })?;
+    let after: toml::Table = out
+        .parse()
+        .map_err(|_| "no se pudo escribir [tema] nombre sin riesgo; no se toca".to_string())?;
+    let mut expected = before.clone();
+    let tema = expected
+        .entry("tema")
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    match tema.as_table_mut() {
+        Some(table) => {
+            table.insert("nombre".into(), toml::Value::String(name.into()));
+        }
+        None => return Err("[tema] no es una sección; no se toca".into()),
+    }
+    if after != expected {
+        return Err(
+            "[tema] nombre está escrito de una forma que no se puede cambiar sin riesgo (en línea o con puntos); no se toca"
+                .into(),
+        );
+    }
+    Ok(out)
+}
+
+/// El comentario de detrás de un valor sencillo de TOML (`"x" # nota`).
+fn comment_of(value: &str) -> Option<&str> {
+    let mut in_string = None;
+    for (i, ch) in value.char_indices() {
+        match (in_string, ch) {
+            (None, '"' | '\'') => in_string = Some(ch),
+            (Some(q), c) if c == q => in_string = None,
+            (None, '#') => return Some(value[i..].trim_end()),
+            _ => {}
+        }
+    }
+    None
+}
+
 /// El texto de un `config.toml` con `[dispositivos]` puesto a `choice`.
 pub fn with_devices(text: &str, choice: &crate::devices::Choice) -> String {
     use crate::devices::Kind;
@@ -2956,7 +3077,7 @@ mod tests {
         );
         assert_eq!(config.warnings.len(), 5, "{:?}", config.warnings);
         assert_eq!(config.highlight, HighlightConfig::default());
-        assert_eq!(config.theme, Theme::default());
+        assert_eq!(config.theme, Config::parse("", false, "c").theme);
     }
 
     fn input(key: Key, ctrl: bool, alt: bool) -> Input {

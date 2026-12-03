@@ -128,6 +128,8 @@ pub enum Action {
     FloatRight,
     WaveStyle,
     EditorPalette,
+    /// Elegir el tema de toda la interfaz (con vista previa).
+    ThemePicker,
     SpectrumStyle,
     MasterViz,
     OpenMenu,
@@ -895,6 +897,12 @@ pub const ACTIONS: &[ActionDef] = &[
         action: Action::WaveStyle,
         name: "Onda: puntos o barras",
         description: "Dibuja la onda de los samples con puntos Braille o con barras de bloques en esta sesión (la de siempre, `[interfaz] onda`)",
+        keys: "",
+    },
+    ActionDef {
+        action: Action::ThemePicker,
+        name: "Tema",
+        description: "Elige el tema de toda la interfaz en una lista: se ve al moverse, Enter lo deja y lo guarda en `[tema] nombre` de config.toml, Esc vuelve al de antes",
         keys: "",
     },
     ActionDef {

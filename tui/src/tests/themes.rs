@@ -1,0 +1,405 @@
+//! Los temas globales en la interfaz dibujada: darkvoid por defecto, el
+//! selector con vista previa, la persistencia en `config.toml`, el fondo
+//! pintado, las sobrescrituras y la compatibilidad con lo de antes.
+
+use ratatui::buffer::Buffer;
+use ratatui::style::{Color, Modifier};
+
+use super::*;
+use crate::config::Config;
+use crate::palette::Action;
+use crate::theme::{self, Role, Settings};
+
+/// Pone el tema `name` (con la configuración `extra` debajo de `[tema]`)
+/// en truecolor, como al arrancar.
+fn install(name: &str, extra: &str) -> Config {
+    let config = Config::parse(&format!("[tema]\nnombre = \"{name}\"\n{extra}"), true, "c");
+    theme::install(config.look.clone());
+    config
+}
+
+fn reset() {
+    theme::install(Settings {
+        name: "sampler".into(),
+        ..Settings::default()
+    });
+}
+
+#[test]
+fn an_old_config_without_tema_starts_with_darkvoid_and_overrides_win() {
+    let config = Config::parse("[colores]\nacento = \"#ff8700\"\n", true, "c");
+    assert!(config.warnings.is_empty(), "{:?}", config.warnings);
+    assert_eq!(config.theme.name, "darkvoid");
+    // `[colores]` manda sobre el tema, y lo que sigue al acento, también.
+    assert_eq!(config.theme.accent, Color::Rgb(0xff, 0x87, 0x00));
+    assert_eq!(config.theme.ruler, Color::Rgb(0xff, 0x87, 0x00));
+    assert_eq!(config.theme.border_focus, Color::Rgb(0xff, 0x87, 0x00));
+    // Lo demás, de darkvoid.
+    assert_eq!(config.theme.bg, Color::Rgb(0x1c, 0x1c, 0x1c));
+    assert!(config.theme.fill);
+    // `[colores.sintaxis]` manda sobre la paleta del tema.
+    let config = Config::parse(
+        "[colores.sintaxis]\npalabra_clave = \"#ff0000\"\n",
+        true,
+        "c",
+    );
+    let keyword = config.theme.syntax.style(script::syntax::Class::Keyword);
+    assert_eq!(keyword.fg, Some(Color::Rgb(0xff, 0, 0)));
+    // Un nombre que no existe: aviso y darkvoid.
+    let config = Config::parse("[tema]\nnombre = \"no-existe\"\n", true, "c");
+    assert_eq!(config.theme.name, "darkvoid");
+    assert!(
+        config.warnings[0].starts_with("[tema] nombre:"),
+        "{:?}",
+        config.warnings
+    );
+    // Una paleta del editor con nombre se respeta (no sigue al tema).
+    let config = Config::parse("[editor]\npaleta = \"oscura\"\n", true, "c");
+    assert_eq!(config.theme.name, "darkvoid");
+    assert_eq!(config.theme.syntax.base.bg, None);
+}
+
+#[test]
+fn no_color_and_the_terminal_background_paint_no_background() {
+    let mut config = Config::parse("", true, "c");
+    config.resolve_syntax(true, None, true);
+    assert!(!config.theme.fill);
+    assert!(!config.theme.syntax.on);
+    let config = Config::parse("[tema]\nfondo = \"terminal\"\n", true, "c");
+    assert!(!config.theme.fill);
+    // El editor sigue: sin el fondo de su paleta.
+    assert_eq!(config.theme.syntax.base.bg, None);
+}
+
+/// Las celdas de `buffer` con el fondo del tema, de cuántas hay.
+fn background_share(buffer: &Buffer, bg: Color) -> f32 {
+    let total = buffer.content.len();
+    let with = buffer.content.iter().filter(|c| c.bg == bg).count();
+    with as f32 / total as f32
+}
+
+#[test]
+fn the_theme_background_fills_the_whole_screen_and_terminal_leaves_it() {
+    let (_, mut app, _engine) = open("themes_fill", None);
+    for (w, h) in [(80, 24), (120, 40)] {
+        install("darkvoid", "");
+        let buffer = draw(&mut app, w, h);
+        // Ninguna celda con el fondo de la terminal.
+        assert!(
+            buffer.content.iter().all(|c| c.bg != Color::Reset),
+            "{w}×{h}: hay celdas sin fondo"
+        );
+        // Casi todo, el fondo del tema (lo demás: cabecera, lo elegido...).
+        assert!(background_share(&buffer, Color::Rgb(0x1c, 0x1c, 0x1c)) > 0.6);
+        // Con `fondo = "terminal"`, el de siempre.
+        install("darkvoid", "fondo = \"terminal\"\n");
+        let buffer = draw(&mut app, w, h);
+        assert!(background_share(&buffer, Color::Reset) > 0.6);
+    }
+    reset();
+}
+
+/// Las celdas clave de la pantalla principal con cada tema: el fondo de la
+/// cabecera, el borde del panel con el foco y el texto.
+#[test]
+fn every_theme_paints_the_key_cells_of_the_main_screen() {
+    let (_, mut app, _engine) = open("themes_cells", None);
+    for spec in theme::themes::all() {
+        for (w, h) in [(80, 24), (120, 40)] {
+            install(spec.name, "");
+            let t = theme::get();
+            let buffer = draw(&mut app, w, h);
+            // La cabecera (primera fila), en su fondo.
+            assert_eq!(buffer[(w - 1, 0)].bg, t.header, "{} {w}×{h}", spec.name);
+            // Algún borde del panel con el foco y alguno sin él.
+            let fgs: Vec<Color> = buffer
+                .content
+                .iter()
+                .filter(|c| matches!(c.symbol(), "┌" | "┐" | "└" | "┘"))
+                .map(|c| c.fg)
+                .collect();
+            assert!(fgs.contains(&t.border_focus), "{} {w}×{h}", spec.name);
+            assert!(fgs.contains(&t.border), "{} {w}×{h}", spec.name);
+            if t.fill {
+                assert_eq!(buffer[(0, h - 1)].bg, t.bg, "{}", spec.name);
+            }
+        }
+    }
+    reset();
+}
+
+#[test]
+fn the_meters_use_each_tier_of_the_theme() {
+    use crate::model::MasterView;
+    for spec in theme::themes::all() {
+        install(spec.name, "");
+        let t = theme::get();
+        let line = |m: MasterView| crate::ui::master_line(&m);
+        let low = line(MasterView {
+            level: 0.3,
+            limiting: false,
+            clipping: false,
+        });
+        assert_eq!(low.spans[1].style.fg, Some(t.meter), "{}", spec.name);
+        let limiting = line(MasterView {
+            level: 0.9,
+            limiting: true,
+            clipping: false,
+        });
+        assert_eq!(
+            limiting.spans[1].style.fg,
+            Some(t.meter_mid),
+            "{}",
+            spec.name
+        );
+        let clipping = line(MasterView {
+            level: 1.2,
+            limiting: true,
+            clipping: true,
+        });
+        assert_eq!(
+            clipping.spans[1].style.fg,
+            Some(t.meter_clip),
+            "{}",
+            spec.name
+        );
+        // El texto de `SATURA` se lee sobre su fondo.
+        let label = clipping.spans.last().unwrap();
+        assert_eq!(label.style.bg, Some(t.meter_clip));
+        assert_eq!(label.style.fg, Some(t.on_accent));
+    }
+    reset();
+}
+
+#[test]
+fn the_picker_previews_confirms_and_cancels() {
+    let (path, mut app, _engine) = open("themes_picker", None);
+    let config_path = path.parent().unwrap().join("config.toml");
+    let original = "# mi configuración\n[tema]\nnombre = \"darkvoid\" # el de siempre\nrealce = false\n\n[colores]\n# un comentario\nacento = \"cyan\"\n";
+    std::fs::write(&config_path, original).unwrap();
+    app.set_devices_config(Some(config_path.clone()));
+    install("darkvoid", "");
+    // Está en el menú Ver.
+    assert_eq!(
+        crate::menu::menu_of(Action::ThemePicker),
+        Some(crate::menu::Menu::View)
+    );
+    let _ = app.run_action(Action::ThemePicker);
+    let shown = app.view().themes.expect("el selector abierto");
+    let names: Vec<&str> = shown.items.iter().map(|(n, _, _)| n.as_str()).collect();
+    assert_eq!(names, theme::themes::names());
+    assert_eq!(shown.items[shown.selected].0, "darkvoid");
+    // Moverse lo enseña ya, sin cerrar.
+    let before = theme::generation();
+    app.handle(Input {
+        key: Key::Down,
+        ..Input::default()
+    });
+    let previewed = theme::get().name;
+    assert_ne!(previewed, "darkvoid");
+    assert!(theme::generation() > before);
+    let buffer = draw(&mut app, 100, 30);
+    assert!(text(&buffer).contains("tema (Enter"));
+    // Esc vuelve al de antes y no guarda.
+    app.handle(Input {
+        key: Key::Esc,
+        ..Input::default()
+    });
+    assert!(app.view().themes.is_none());
+    assert_eq!(theme::get().name, "darkvoid");
+    assert_eq!(std::fs::read_to_string(&config_path).unwrap(), original);
+    // Enter lo deja y lo guarda (solo esa línea, con su comentario).
+    let _ = app.run_action(Action::ThemePicker);
+    app.handle(Input {
+        key: Key::Down,
+        ..Input::default()
+    });
+    app.handle(Input {
+        key: Key::Enter,
+        ..Input::default()
+    });
+    assert_eq!(theme::get().name, previewed);
+    let saved = std::fs::read_to_string(&config_path).unwrap();
+    assert_eq!(
+        saved,
+        original.replace(
+            "nombre = \"darkvoid\" # el de siempre",
+            &format!("nombre = \"{previewed}\" # el de siempre")
+        )
+    );
+    assert!(
+        app.view().message.contains("guardado"),
+        "{}",
+        app.view().message
+    );
+    // Y se lee igual al arrancar.
+    let config = Config::load(&config_path, true);
+    assert_eq!(config.theme.name, previewed);
+    reset();
+}
+
+#[test]
+fn saving_the_theme_only_touches_its_line() {
+    use crate::config::with_theme;
+    // Sin archivo o sin sección: se añade al final.
+    assert_eq!(
+        with_theme("", "sampler").unwrap(),
+        "[tema]\nnombre = \"sampler\"\n"
+    );
+    assert_eq!(
+        with_theme("# hola\n[editor]\nraton = true\n", "sampler").unwrap(),
+        "# hola\n[editor]\nraton = true\n\n[tema]\nnombre = \"sampler\"\n"
+    );
+    // Con la sección sin la clave: al principio de la sección.
+    assert_eq!(
+        with_theme("[tema]\nrealce = true\n[editor]\n", "sampler").unwrap(),
+        "[tema]\nnombre = \"sampler\"\nrealce = true\n[editor]\n"
+    );
+    // Con la clave: solo su valor (y el comentario se queda).
+    assert_eq!(
+        with_theme("[tema]\n  nombre = 'darkvoid'   # mío\n", "sampler").unwrap(),
+        "[tema]\n  nombre = \"sampler\" # mío\n"
+    );
+    // En línea o con puntos: no se toca.
+    assert!(with_theme("tema = { nombre = \"darkvoid\" }\n", "sampler").is_err());
+    assert!(with_theme("tema.nombre = \"darkvoid\"\n", "sampler").is_err());
+    // Roto: tampoco.
+    assert!(with_theme("[tema\n", "sampler").is_err());
+}
+
+#[test]
+fn glow_makes_keywords_bold_and_lighter() {
+    let plain = install("darkvoid", "");
+    let glow = install("darkvoid", "realce = true\n");
+    use script::syntax::Class;
+    let k0 = plain.theme.syntax.style(Class::Keyword);
+    let o0 = plain.theme.syntax.style(Class::Operator);
+    let o1 = glow.theme.syntax.style(Class::Operator);
+    assert!(!o0.add_modifier.contains(Modifier::BOLD));
+    assert!(o1.add_modifier.contains(Modifier::BOLD));
+    assert_ne!(o0.fg, o1.fg);
+    // Más claro.
+    let lum = |c: Option<Color>| theme::luminance(c.unwrap()).unwrap();
+    assert!(lum(o1.fg) > lum(o0.fg));
+    assert!(lum(glow.theme.syntax.style(Class::Keyword).fg) >= lum(k0.fg));
+    // Las cadenas, no.
+    assert_eq!(
+        plain.theme.syntax.style(Class::String),
+        glow.theme.syntax.style(Class::String)
+    );
+    reset();
+}
+
+#[test]
+fn attributes_can_be_turned_off_everywhere() {
+    let (_, mut app, _engine) = open("themes_attrs", None);
+    install("darkvoid", "negrita = false\ncursiva = false\n");
+    let buffer = draw(&mut app, 100, 30);
+    assert!(
+        buffer
+            .content
+            .iter()
+            .all(|c| !c.modifier.intersects(Modifier::BOLD | Modifier::ITALIC))
+    );
+    install("darkvoid", "");
+    let buffer = draw(&mut app, 100, 30);
+    assert!(
+        buffer
+            .content
+            .iter()
+            .any(|c| c.modifier.contains(Modifier::BOLD))
+    );
+    reset();
+}
+
+#[test]
+fn sixteen_and_256_colors_keep_the_important_roles_apart() {
+    use crate::syntax::Depth;
+    for spec in theme::themes::all() {
+        for depth in [Depth::Colors16, Depth::Colors256] {
+            let colors = theme::themes::resolve(spec, &[], depth);
+            for role in Role::ALL {
+                let c = colors.get(*role);
+                match depth {
+                    Depth::Colors16 => assert!(
+                        !matches!(c, Color::Rgb(..) | Color::Indexed(_)),
+                        "{} {role:?} {c:?}",
+                        spec.name
+                    ),
+                    _ => assert!(!matches!(c, Color::Rgb(..)), "{} {role:?}", spec.name),
+                }
+            }
+            // Lo que se pinta encima de un fondo sigue siendo otro color.
+            for (fg, bg) in [
+                (Role::OnAccent, Role::Accent),
+                (Role::Fg, Role::Header),
+                (Role::OnPlaying, Role::Playing),
+                (Role::Accent, Role::Bg),
+                (Role::Error, Role::Bg),
+            ] {
+                let (a, b) = (colors.get(fg), colors.get(bg));
+                if a != Color::Reset && b != Color::Reset {
+                    assert_ne!(a, b, "{} {depth:?}: {fg:?} sobre {bg:?}", spec.name);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn ascii_and_no_color_keep_working_with_every_theme() {
+    let (_, mut app, _engine) = open("themes_ascii", None);
+    // Los caracteres no dependen del tema: en ASCII, lo mismo que con
+    // `sampler`.
+    theme::set_ascii(true);
+    reset();
+    let plain = text(&draw(&mut app, 100, 30));
+    for spec in theme::themes::all() {
+        install(spec.name, "");
+        assert_eq!(text(&draw(&mut app, 100, 30)), plain, "{}", spec.name);
+    }
+    theme::set_ascii(false);
+    // Con `NO_COLOR`, ni fondo pintado ni sintaxis, con cualquier tema.
+    for spec in theme::themes::all() {
+        let mut config = Config::parse(&format!("[tema]\nnombre = \"{}\"\n", spec.name), true, "c");
+        config.resolve_syntax(true, None, true);
+        theme::install(config.look.clone());
+        assert!(!theme::get().fill, "{}", spec.name);
+        assert!(!theme::get().syntax.on, "{}", spec.name);
+        let buffer = draw(&mut app, 100, 30);
+        assert!(
+            background_share(&buffer, Color::Reset) > 0.6,
+            "{}",
+            spec.name
+        );
+    }
+    reset();
+}
+
+#[test]
+fn darkvoid_hex_match_the_analysed_repository() {
+    // La tabla de verificación de `docs/TEMAS.md` (copiada del
+    // `colors.lua` del commit analizado) y las constantes, iguales.
+    let doc = include_str!("../../../docs/TEMAS.md");
+    assert!(doc.contains("45be993a5617e05811b6b293c05e6aded7003cc9"));
+    let d = crate::theme::darkvoid::DARKVOID;
+    for (name, hex) in d.named() {
+        let wanted = format!("`#{hex:06x}`");
+        let row = doc
+            .lines()
+            .find(|l| {
+                l.starts_with("| `")
+                    && l.split('|').nth(1).is_some_and(|cell| {
+                        cell.split(',').any(|n| n.trim().trim_matches('`') == name)
+                    })
+            })
+            .unwrap_or_else(|| panic!("{name} no está en la tabla de TEMAS.md"));
+        assert!(row.contains(&wanted), "{name}: {wanted} no está en «{row}»");
+    }
+    // Y el tema y la paleta del editor usan esos valores.
+    let spec = theme::themes::find("darkvoid").unwrap();
+    assert_eq!(spec.base.bg, Color::Rgb(0x1c, 0x1c, 0x1c));
+    assert_eq!(spec.base.accent, Color::Rgb(0x1b, 0xfd, 0x9c));
+    let palette = crate::syntax::palette("darkvoid").unwrap();
+    assert_eq!(palette.background, Some((0x1c, 0x1c, 0x1c)));
+}
