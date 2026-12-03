@@ -11,7 +11,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::symbols::Marker;
 use ratatui::widgets::canvas::{Canvas, Line as CanvasLine};
-use ratatui::widgets::{Block, Clear, Widget};
+use ratatui::widgets::{Block, Widget};
 
 use crate::ui::{accent, dim};
 
@@ -93,7 +93,7 @@ pub struct ScopePanel<'a>(pub &'a ScopeView);
 impl Widget for ScopePanel<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let s = self.0;
-        Clear.render(area, buf);
+        crate::theme::Clear.render(area, buf);
         let title = if s.triggered {
             s.title.clone()
         } else {

@@ -239,6 +239,10 @@ impl SpectrumWindow {
     }
 
     pub fn draw(&mut self, frame: &mut Frame) {
+        crate::ui::themed(frame, |frame| self.draw_inner(frame));
+    }
+
+    fn draw_inner(&mut self, frame: &mut Frame) {
         let [panel, status] =
             Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(frame.area());
         let title = if self.title.is_empty() {

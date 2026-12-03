@@ -903,7 +903,7 @@ fn run_editor(path: &std::path::Path, args: DeviceArgs, split: bool) -> Result<(
         app::App::open(path, controller, sample_rate)?
     };
     app.set_global_blocks(script::blocks::global_dir());
-    theme::set(config.theme);
+    theme::install(config.look.clone());
     theme::set_ascii(config.interface.ascii());
     app.set_config(&config);
     // Las ranuras 1-9, de una sesión a otra.
@@ -984,7 +984,7 @@ fn run_window_editor(path: &std::path::Path) -> Result<(), BoxError> {
         Some(dir) => config::Config::load(&dir.join("config.toml"), theme::truecolor()),
         None => config::Config::default(),
     };
-    theme::set(config.theme);
+    theme::install(config.look.clone());
     theme::set_ascii(config.interface.ascii());
     app.set_config(&config);
     app.set_slots_dir(config::dir().map(|d| d.join("ranuras")));
@@ -1005,7 +1005,7 @@ fn run_devices_window(path: &std::path::Path) -> Result<(), BoxError> {
         Some(dir) => config::Config::load(&dir.join("config.toml"), theme::truecolor()),
         None => config::Config::default(),
     };
-    theme::set(config.theme);
+    theme::install(config.look.clone());
     theme::set_ascii(config.interface.ascii());
     let mut window = devices_window::DevicesWindow::new(&socket);
     let mut terminal = ratatui::init();
@@ -1044,7 +1044,7 @@ fn run_spectrum_window(path: &std::path::Path) -> Result<(), BoxError> {
         Some(path) => config::Config::load(path, theme::truecolor()),
         None => config::Config::default(),
     };
-    theme::set(config.theme);
+    theme::install(config.look.clone());
     theme::set_ascii(config.interface.ascii());
     let mut window = spectrum_window::SpectrumWindow::new(
         &socket,
@@ -1134,7 +1134,7 @@ fn run_roll_window(path: &std::path::Path) -> Result<(), BoxError> {
         Some(dir) => config::Config::load(&dir.join("config.toml"), theme::truecolor()),
         None => config::Config::default(),
     };
-    theme::set(config.theme);
+    theme::install(config.look.clone());
     theme::set_ascii(config.interface.ascii());
     let mut window = roll_window::RollWindow::new(&socket);
     let mut terminal = ratatui::init();
@@ -1232,6 +1232,9 @@ fn run_terminal(
         // la misma, el cuadro se salta (pero uno cada `IDLE_REFRESH`, por
         // si cambia algo que no entra en ella).
         let mut drawn_key = None;
+        // El tema con que se dibujó: si cambia, se borra la pantalla y se
+        // dibuja entera (el fondo cambia en todas las celdas).
+        let mut drawn_theme = theme::generation();
         loop {
             app.poll_midi();
             app.tick();
@@ -1246,7 +1249,12 @@ fn run_terminal(
                 && key == drawn_key
                 && last_draw.is_some_and(|t| t.elapsed() < IDLE_REFRESH);
             let skipped = due && unchanged && !fresh_input;
-            if (due && !unchanged) || fresh_input {
+            let new_theme = theme::generation() != drawn_theme;
+            if new_theme {
+                drawn_theme = theme::generation();
+                let _ = terminal.clear();
+            }
+            if (due && !unchanged) || fresh_input || new_theme {
                 // Si el dibujo falla, el cuadro se salta y todo sigue (el
                 // audio no depende de la interfaz).
                 match safe_draw::draw(&mut terminal, |frame| draw(frame, app)) {

@@ -7,7 +7,7 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::widgets::{Block, Clear, Widget};
+use ratatui::widgets::{Block, Widget};
 
 use crate::roll::Roll;
 use crate::ui::{accent, dim};
@@ -84,7 +84,7 @@ pub struct GridPanel<'a>(pub &'a GridView);
 impl Widget for GridPanel<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let g = self.0;
-        Clear.render(area, buf);
+        crate::theme::Clear.render(area, buf);
         let block = Block::bordered()
             .border_style(Style::new().fg(accent()))
             .title(g.title.as_str());

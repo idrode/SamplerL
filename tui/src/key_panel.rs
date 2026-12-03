@@ -8,7 +8,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph, Widget, Wrap};
+use ratatui::widgets::{Block, Paragraph, Widget, Wrap};
 
 use crate::ui::{accent, dim, warning_color};
 
@@ -65,7 +65,7 @@ pub struct KeyPopup<'a>(pub &'a KeyView);
 impl Widget for KeyPopup<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let view = self.0;
-        Clear.render(area, buf);
+        crate::theme::Clear.render(area, buf);
         let block = Block::bordered()
             .border_style(Style::new().fg(accent()))
             .title(format!(" tonalidad · {} ", view.sample));

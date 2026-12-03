@@ -14,7 +14,7 @@ use ratatui::style::Style;
 use ratatui::symbols::Marker;
 use ratatui::text::Line as TextLine;
 use ratatui::widgets::canvas::{Canvas, Circle, Line as CanvasLine, Points};
-use ratatui::widgets::{Block, Clear, Widget};
+use ratatui::widgets::{Block, Widget};
 
 use crate::ui::{accent, dim};
 
@@ -90,7 +90,7 @@ impl WheelView {
 }
 
 fn frame(title: &str, area: Rect, buf: &mut Buffer) -> Rect {
-    Clear.render(area, buf);
+    crate::theme::Clear.render(area, buf);
     let block = Block::bordered()
         .border_style(Style::new().fg(accent()))
         .title(title);

@@ -8,7 +8,7 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::widgets::{Block, Clear, Widget};
+use ratatui::widgets::{Block, Widget};
 
 use crate::ui::{accent, dim};
 
@@ -240,7 +240,7 @@ const BLOCKS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇',
 impl Widget for SpectrumPanel<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let s = self.0;
-        Clear.render(area, buf);
+        crate::theme::Clear.render(area, buf);
         let block = Block::bordered()
             .border_style(Style::new().fg(accent()))
             .title(s.title.as_str());

@@ -1285,7 +1285,11 @@ const EDITOR_KEYS: &[(&str, &str, &str)] = &[
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Config {
     pub keys: Keymap,
+    /// El tema ya resuelto (de `look`).
     pub theme: Theme,
+    /// `[tema]`, `[colores]`, `[resaltado]` y la paleta del editor: lo
+    /// que decide el tema, sin resolver (ver [`theme::Settings`]).
+    pub look: theme::Settings,
     /// `[midi]`: nota del corte 1, canal y reloj.
     pub midi: MidiConfig,
     /// `[editor] terminal`: el comando que abre una terminal nueva para el
@@ -1416,14 +1420,14 @@ impl Config {
                             .as_str()
                             .map(String::from)
                             .or_else(|| value.as_integer().map(|n| n.to_string()))
-                            .and_then(|text| theme::parse(&text, truecolor));
-                        match color {
-                            Some(color) if config.theme.set(key, color) => {}
-                            Some(_) => config.warnings.push(format!(
+                            .and_then(|text| theme::parse(&text, true));
+                        match (color, theme::Role::from_key(key)) {
+                            (Some(color), Some(role)) => config.look.overrides.push((role, color)),
+                            (Some(_), None) => config.warnings.push(format!(
                                 "[colores] «{key}» no existe (hay: {})",
-                                theme::NAMES.join(", ")
+                                theme::names().join(", ")
                             )),
-                            None => config
+                            (None, _) => config
                                 .warnings
                                 .push(format!("[colores] {key}: color no válido")),
                         }
@@ -1624,10 +1628,16 @@ impl Config {
                                     .warnings
                                     .push("[editor] sintaxis: true o false".into()),
                             },
+                            ("paleta", _) if value.as_str() == Some("tema") => {
+                                config.syntax.follow_theme = true;
+                            }
                             ("paleta", _) => match value.as_str().and_then(crate::syntax::palette) {
-                                Some(p) => config.syntax.palette = p,
+                                Some(p) => {
+                                    config.syntax.palette = p;
+                                    config.syntax.follow_theme = false;
+                                }
                                 None => config.warnings.push(format!(
-                                    "[editor] paleta: {}",
+                                    "[editor] paleta: \"tema\", {}",
                                     crate::syntax::PALETTES
                                         .iter()
                                         .map(|p| format!("\"{}\"", p.name))
@@ -1656,7 +1666,10 @@ impl Config {
                             ("fondo", _) => match value.as_str().and_then(|v| {
                                 crate::syntax::Fill::NAMES.iter().find(|(n, _)| *n == v)
                             }) {
-                                Some((_, fill)) => config.syntax.fill = *fill,
+                                Some((_, fill)) => {
+                                    config.syntax.fill = *fill;
+                                    config.syntax.fill_set = true;
+                                }
                                 None => config
                                     .warnings
                                     .push("[editor] fondo: \"paleta\" o \"terminal\"".into()),
@@ -1680,7 +1693,8 @@ impl Config {
                         }
                     }
                 }
-                "resaltado" => config.apply_highlight(inner, truecolor),
+                "resaltado" => config.apply_highlight(inner),
+                "tema" => config.apply_theme(inner),
                 "ocupacion" | "ocupación" => {
                     for (key, value) in inner {
                         match (key.as_str(), value.as_bool()) {
@@ -1897,7 +1911,7 @@ impl Config {
                     }
                 }
                 other => config.warnings.push(format!(
-                    "{name}: sección [{other}] desconocida (hay: teclas, colores, midi, editor, resaltado, ocupacion, roll, voces, dispositivos, samples)"
+                    "{name}: sección [{other}] desconocida (hay: tema, teclas, colores, midi, editor, resaltado, ocupacion, roll, voces, dispositivos, samples)"
                 )),
             }
         }
@@ -1907,6 +1921,9 @@ impl Config {
         if let Some(warning) = config.syntax.warning() {
             config.warnings.push(warning);
         }
+        if let Some(warning) = config.look.warning() {
+            config.warnings.push(warning);
+        }
         config
     }
 
@@ -1914,18 +1931,25 @@ impl Config {
     /// `sintaxis_colores = "auto"`, truecolor si `truecolor` y si no según
     /// `term` (`TERM`); con `no_color` (`NO_COLOR`), sin colores de sintaxis.
     pub fn resolve_syntax(&mut self, truecolor: bool, term: Option<&str>, no_color: bool) {
-        use crate::syntax::{Depth, SyntaxTheme};
+        use crate::syntax::Depth;
         let depth = self
             .syntax
             .depth
             .unwrap_or_else(|| Depth::detect(truecolor, term));
         self.syntax_depth = depth;
         self.syntax_off = no_color;
-        self.theme.syntax = if no_color {
-            SyntaxTheme::off()
+        self.look.syntax = self.syntax.clone();
+        self.look.syntax_depth = depth;
+        self.look.depth = if truecolor {
+            Depth::TrueColor
         } else {
-            SyntaxTheme::build(&self.syntax, depth)
+            match Depth::detect(false, term) {
+                Depth::Colors16 => Depth::Colors16,
+                _ => Depth::Colors256,
+            }
         };
+        self.look.no_color = no_color;
+        self.theme = self.look.build();
     }
 
     /// Lee `[colores.sintaxis]`: un color por clase, `fondo` y `texto`.
@@ -1962,9 +1986,91 @@ impl Config {
     }
 }
 
+/// Las claves de `[tema]`, con lo que hacen y su valor por defecto (para
+/// la guía).
+pub const THEME_KEYS: &[(&str, &str, &str)] = &[
+    (
+        "nombre",
+        "el tema de toda la interfaz (Ver › Tema lo cambia en vivo y lo guarda aquí)",
+        "`\"darkvoid\"`",
+    ),
+    (
+        "fondo",
+        "`\"tema\"` pinta el fondo del tema en toda la pantalla; `\"terminal\"` deja el de la terminal (y su transparencia). Con un tema claro hace falta el del tema, y con `\"terminal\"` se avisa",
+        "`\"tema\"`",
+    ),
+    (
+        "realce",
+        "aproxima el `glow` de darkvoid: palabras clave, funciones, nombres y operadores en negrita y algo más claros (`true`/`false`)",
+        "`false`",
+    ),
+    (
+        "negrita",
+        "la negrita en toda la interfaz (`true`/`false`)",
+        "`true`",
+    ),
+    (
+        "cursiva",
+        "la cursiva en toda la interfaz (`true`/`false`)",
+        "`true`",
+    ),
+    (
+        "subrayado",
+        "el subrayado en toda la interfaz (`true`/`false`)",
+        "`true`",
+    ),
+];
+
 impl Config {
+    /// Aplica `[tema]`; lo que no vale se avisa y se queda como está.
+    fn apply_theme(&mut self, table: &toml::Table) {
+        for (key, value) in table {
+            let flag = |warnings: &mut Vec<String>, slot: &mut bool| match value.as_bool() {
+                Some(on) => *slot = on,
+                None => warnings.push(format!("[tema] {key}: true o false")),
+            };
+            match key.as_str() {
+                "nombre" => match value.as_str() {
+                    Some(name) if theme::themes::find(name).is_some() => {
+                        self.look.name = name.to_string();
+                    }
+                    _ => self.warnings.push(format!(
+                        "[tema] nombre: {} (sigue {})",
+                        theme::themes::names()
+                            .iter()
+                            .map(|n| format!("\"{n}\""))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        self.look.name
+                    )),
+                },
+                "fondo" => match value
+                    .as_str()
+                    .and_then(|v| theme::Background::NAMES.iter().find(|(n, _)| *n == v))
+                {
+                    Some((_, background)) => self.look.background = *background,
+                    None => self
+                        .warnings
+                        .push("[tema] fondo: \"tema\" o \"terminal\"".into()),
+                },
+                "realce" => flag(&mut self.warnings, &mut self.look.glow),
+                "negrita" => flag(&mut self.warnings, &mut self.look.attrs.bold),
+                "cursiva" => flag(&mut self.warnings, &mut self.look.attrs.italic),
+                "subrayado" => flag(&mut self.warnings, &mut self.look.attrs.underline),
+                _ => self.warnings.push(format!(
+                    "[tema] «{key}» no existe (hay: {})",
+                    THEME_KEYS
+                        .iter()
+                        .map(|(k, _, _)| *k)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )),
+            }
+        }
+    }
+
     /// Aplica `[resaltado]`; lo que no vale se avisa y se queda como está.
-    fn apply_highlight(&mut self, table: &toml::Table, truecolor: bool) {
+    fn apply_highlight(&mut self, table: &toml::Table) {
         for (key, value) in table {
             match key.as_str() {
                 "activo" => match value.as_bool() {
@@ -1980,7 +2086,7 @@ impl Config {
                             .find(|(name, _)| *name == text)
                     });
                     match mode {
-                        Some((_, mode)) => self.theme.highlight_mode = *mode,
+                        Some((_, mode)) => self.look.highlight_mode = *mode,
                         None => self.warnings.push(
                             "[resaltado] estilo: \"fondo\", \"subrayado\" o \"invertido\"".into(),
                         ),
@@ -1998,13 +2104,11 @@ impl Config {
                                 .as_str()
                                 .map(String::from)
                                 .or_else(|| v.as_integer().map(|n| n.to_string()))?;
-                            theme::parse(&text, truecolor)
+                            theme::parse(&text, true)
                         })
                         .collect();
                     match colors {
-                        Some(colors) if !colors.is_empty() => {
-                            self.theme.set_highlight(&colors, truecolor)
-                        }
+                        Some(colors) if !colors.is_empty() => self.look.tracks = colors,
                         _ => self.warnings.push(
                             "[resaltado] colores: una lista de colores (nombre, #rrggbb o un número de la paleta de 256)".into(),
                         ),
@@ -2130,8 +2234,8 @@ fn guide_markdown() -> String {
         out.push_str(&format!("| `{name}` | {what} | {keys} |\n"));
     }
     out.push_str("\n| En `[colores]` | Para |\n| --- | --- |\n");
-    for (name, what) in theme::NAMES.iter().zip(theme::DESCRIPTIONS) {
-        out.push_str(&format!("| `{name}` | {what} |\n"));
+    for role in theme::Role::ALL {
+        out.push_str(&format!("| `{}` | {} |\n", role.key(), role.description()));
     }
     out.push_str("\n| En `[colores.sintaxis]` | Para |\n| --- | --- |\n");
     for class in script::syntax::Class::ALL {
@@ -2948,7 +3052,11 @@ brillo = "red"
                 "[teclas] salir: «q»: una letra sin ctrl- ni alt- escribiría texto",
                 "[teclas] Ctrl-G era de ir_al_error; ahora es de marcha",
                 "[colores] tenue: color no válido",
-                "[colores] «brillo» no existe (hay: acento, tenue, error, linea_error, aviso_pasos, aviso, onda, cortes, sonando, nivel, hueco, sugerencia, roll_tonica, roll_escala, roll_fuera, roll_variacion, roll_generado, roll_seleccion, borde, borde_foco, cabecera, regla, regla_vacia)",
+                format!(
+                    "[colores] «brillo» no existe (hay: {})",
+                    theme::names().join(", ")
+                )
+                .as_str(),
             ]
         );
         assert_eq!(config.theme.accent, Color::Rgb(0xff, 0x87, 0x00));

@@ -6,7 +6,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Widget, Wrap};
+use ratatui::widgets::{Block, Borders, Paragraph, Widget, Wrap};
 
 use crate::app::App;
 use crate::model::{
@@ -47,6 +47,10 @@ fn playing_color() -> Color {
 }
 fn meter_color() -> Color {
     theme::get().meter
+}
+/// El texto sobre un fondo de color (lo elegido, `MUTE`, avisos...).
+pub fn on_accent() -> Color {
+    theme::get().on_accent
 }
 
 /// Las visualizaciones que van en su panel (no junto al código).
@@ -121,7 +125,17 @@ pub fn panel_block<'a>(view: &ViewModel, panel: crate::focus::Panel) -> Block<'a
 
 /// Dibuja toda la interfaz (ver [`crate::screen`]).
 pub fn draw(frame: &mut Frame, app: &mut App) {
-    crate::screen::draw(frame, app);
+    themed(frame, |frame| crate::screen::draw(frame, app));
+}
+
+/// Dibuja un cuadro con el tema: el fondo y el texto del tema en toda la
+/// pantalla antes (si se pinta) y los atributos apagados quitados después.
+/// Lo usan todas las ventanas.
+pub fn themed(frame: &mut Frame, draw: impl FnOnce(&mut Frame)) {
+    let area = frame.area();
+    theme::paint_background(frame.buffer_mut(), area);
+    draw(frame);
+    theme::finish(frame.buffer_mut());
 }
 
 /// Tabla de choques de frecuencia del último análisis (la de
@@ -154,7 +168,7 @@ impl ClashPanel<'_> {
 fn clash_style(score: f32) -> Style {
     match script::masking::strength(score) {
         "fuerte" => Style::new().fg(error_color()).bold(),
-        "medio" => Style::new().fg(Color::Yellow),
+        "medio" => Style::new().fg(warning_color()),
         _ => Style::new(),
     }
 }
@@ -315,6 +329,10 @@ impl Widget for ClashPanel<'_> {
 /// principal); la línea del enlace; y el mensaje y las teclas (en una sola
 /// línea si no hay alto).
 pub fn draw_editor_window(frame: &mut Frame, app: &mut App) {
+    themed(frame, |frame| draw_editor_window_inner(frame, app));
+}
+
+fn draw_editor_window_inner(frame: &mut Frame, app: &mut App) {
     let view = app.view();
     let screen = frame.area();
     let roomy = screen.height >= 20;
@@ -481,7 +499,7 @@ pub struct KnobsPopup<'a>(pub &'a crate::model::KnobsView);
 impl Widget for KnobsPopup<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let view = self.0;
-        Clear.render(area, buf);
+        theme::ClearPopup.render(area, buf);
         let block = Block::bordered()
             .border_style(Style::new().fg(accent()))
             .title(" mandos MIDI · Supr c l Enter · Esc ");
@@ -518,7 +536,7 @@ pub struct MacrosPopup<'a>(pub &'a [(String, f32)], pub usize);
 impl Widget for MacrosPopup<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let MacrosPopup(macros, selected) = self;
-        Clear.render(area, buf);
+        theme::ClearPopup.render(area, buf);
         let block = Block::bordered()
             .border_style(Style::new().fg(accent()))
             .title(" macros · ←→ -+ 0-9 · Esc ");
@@ -555,7 +573,7 @@ pub struct SlotsPopup<'a>(pub &'a SlotsView);
 impl Widget for SlotsPopup<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let view = self.0;
-        Clear.render(area, buf);
+        theme::ClearPopup.render(area, buf);
         let block = Block::bordered()
             .border_style(Style::new().fg(accent()))
             .title(format!(" {} · 1-9 · Esc ", view.title));
@@ -594,7 +612,7 @@ pub struct BrowserPopup<'a>(pub &'a BrowserView);
 impl Widget for BrowserPopup<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let view = self.0;
-        Clear.render(area, buf);
+        theme::ClearPopup.render(area, buf);
         let block = Block::bordered()
             .border_style(Style::new().fg(accent()))
             .title(format!(" samples · {} · ↑↓ Tab Enter Esc ", view.folder));
@@ -619,7 +637,7 @@ impl Widget for BrowserPopup<'_> {
         for (i, name) in view.items.iter().enumerate().skip(first).take(rows) {
             let line = Line::raw(format!(" {name}"));
             lines.push(if i == view.selected {
-                line.style(Style::new().fg(Color::Black).bg(accent()))
+                line.style(Style::new().fg(on_accent()).bg(accent()))
             } else {
                 line
             });
@@ -662,7 +680,7 @@ pub struct BlockPickerPopup<'a>(pub &'a BlockPickerView);
 impl Widget for BlockPickerPopup<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let view = self.0;
-        Clear.render(area, buf);
+        theme::ClearPopup.render(area, buf);
         let block = Block::bordered()
             .border_style(Style::new().fg(accent()))
             .title(format!(" {} · ↑↓ Enter Esc ", view.title));
@@ -692,7 +710,7 @@ impl Widget for BlockPickerPopup<'_> {
                 Span::from(detail).fg(dim()),
             ]);
             lines.push(if i == view.selected {
-                line.style(Style::new().fg(Color::Black).bg(accent()))
+                line.style(Style::new().fg(on_accent()).bg(accent()))
             } else {
                 line
             });
@@ -702,7 +720,7 @@ impl Widget for BlockPickerPopup<'_> {
         }
         lines.push(Line::from("─".repeat(width)).fg(dim()));
         if !view.confirm.is_empty() {
-            lines.push(Line::from(view.confirm.clone()).fg(Color::Yellow).bold());
+            lines.push(Line::from(view.confirm.clone()).fg(warning_color()).bold());
         }
         if !view.description.is_empty() {
             lines.push(Line::from(view.description.clone()).italic());
@@ -715,7 +733,7 @@ impl Widget for BlockPickerPopup<'_> {
                     Line::from(format!("… ({} líneas más)", view.preview.len() - i)).fg(dim()),
                 );
             } else {
-                lines.push(Line::from(text.clone()).fg(Color::Cyan));
+                lines.push(Line::from(text.clone()).fg(theme::get().info));
             }
         }
         Paragraph::new(lines).render(inner, buf);
@@ -744,7 +762,7 @@ pub struct PalettePopup<'a>(pub &'a PaletteView);
 impl Widget for PalettePopup<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let view = self.0;
-        Clear.render(area, buf);
+        theme::ClearPopup.render(area, buf);
         let block = Block::bordered()
             .border_style(Style::new().fg(accent()))
             .title(" paleta de comandos · ↑↓ Enter Esc ");
@@ -775,7 +793,7 @@ impl Widget for PalettePopup<'_> {
                 Span::from(format!("{keys} ")).fg(dim()),
             ]);
             lines.push(if i == view.selected {
-                line.style(Style::new().fg(Color::Black).bg(accent()))
+                line.style(Style::new().fg(on_accent()).bg(accent()))
             } else {
                 line
             });
@@ -806,24 +824,20 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
     if view.external_change {
         block = block.title(
             Line::from(" ⚠ cambiado fuera · F3 recargar ")
-                .fg(Color::Black)
-                .bg(Color::Yellow),
+                .fg(on_accent())
+                .bg(warning_color()),
         );
     }
     if let Some(mode) = view.vim.filter(|_| !view.playing_mode) {
-        block = block.title(
-            Line::from(format!(" {mode} "))
-                .fg(Color::Black)
-                .bg(accent()),
-        );
+        block = block.title(Line::from(format!(" {mode} ")).fg(on_accent()).bg(accent()));
     }
     if view.playing_mode {
         // (En la principal con el editor fuera no se vuelve al editor.)
         let esc = if view.link.is_some() { "" } else { " · Esc" };
         block = block.title(
             Line::from(format!(" TOCAR · 1-0 q-i{esc} "))
-                .fg(Color::Black)
-                .bg(Color::Yellow),
+                .fg(on_accent())
+                .bg(warning_color()),
         );
     }
     if let Some(error) = &view.error {
@@ -967,9 +981,9 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
             app.editor
                 .set_cursor_line_style(Style::new().add_modifier(Modifier::UNDERLINED));
             app.editor
-                .set_search_style(Style::new().fg(Color::Black).bg(warning_color()));
+                .set_search_style(Style::new().fg(on_accent()).bg(theme::get().search));
             app.editor
-                .set_selection_style(Style::new().bg(Color::LightBlue));
+                .set_selection_style(Style::new().bg(theme::get().selection));
             app.editor
                 .set_cursor_style(Style::new().add_modifier(Modifier::REVERSED));
         }
@@ -995,11 +1009,14 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
     // Lo que el widget deja sin fondo (el margen de los números), con el
     // de la paleta: sin agujeros del fondo de la terminal.
     if let Some(bg) = base.bg {
+        let screen_bg = theme::get().base_style().and_then(|s| s.bg);
         let buf = frame.buffer_mut();
         for y in editor_area.y..editor_area.bottom() {
             for x in editor_area.x..editor_area.right() {
                 let cell = &mut buf[(x, y)];
-                if cell.bg == Color::Reset && !cell.modifier.contains(Modifier::REVERSED) {
+                if (cell.bg == Color::Reset || Some(cell.bg) == screen_bg)
+                    && !cell.modifier.contains(Modifier::REVERSED)
+                {
                     cell.set_bg(bg);
                 }
             }
@@ -1116,7 +1133,7 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
                     row,
                     col..col + 1,
                     Style::new()
-                        .fg(Color::Black)
+                        .fg(on_accent())
                         .bg(accent())
                         .add_modifier(Modifier::BOLD),
                 );
@@ -1199,7 +1216,7 @@ pub fn draw_editor(frame: &mut Frame, app: &mut App, view: &ViewModel, area: Rec
         frame.buffer_mut().set_style(
             area,
             Style::new()
-                .fg(Color::Black)
+                .fg(on_accent())
                 .bg(accent())
                 .add_modifier(Modifier::BOLD),
         );
@@ -1337,7 +1354,7 @@ pub fn highlight_style(h: &crate::highlight::Highlight) -> Style {
     };
     match theme.highlight_mode {
         HighlightMode::Background if h.selected => {
-            Style::new().bg(full).fg(Color::Black).add_modifier(bold)
+            Style::new().bg(full).fg(theme.on_accent).add_modifier(bold)
         }
         HighlightMode::Background => Style::new().bg(dim),
         HighlightMode::Underline => {
@@ -1398,7 +1415,7 @@ pub struct CompletionPopup<'a>(pub &'a CompletionView);
 impl Widget for CompletionPopup<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let view = self.0;
-        Clear.render(area, buf);
+        theme::ClearPopup.render(area, buf);
         let block = Block::bordered()
             .border_style(Style::new().fg(accent()))
             .title(" completar · Tab · ↑↓ Enter · Esc ");
@@ -1419,7 +1436,7 @@ impl Widget for CompletionPopup<'_> {
                 Span::from(format!("{kind} ")).fg(dim()),
             ]);
             lines.push(if i == view.selected {
-                line.style(Style::new().fg(Color::Black).bg(accent()))
+                line.style(Style::new().fg(on_accent()).bg(accent()))
             } else {
                 line
             });
@@ -1448,12 +1465,13 @@ pub fn master_line(master: &crate::model::MasterView) -> Line<'static> {
     let db = master
         .db()
         .map_or("  -∞ dB".to_string(), |db| format!("{db:+5.1} dB"));
+    let theme = theme::get();
     let color = if master.clipping {
-        error_color()
+        theme.meter_clip
     } else if master.limiting {
-        Color::Yellow
+        theme.meter_mid
     } else {
-        meter_color()
+        theme.meter
     };
     let mut spans = vec![
         Span::from(format!(" {:<10}", "master")).bold(),
@@ -1462,11 +1480,19 @@ pub fn master_line(master: &crate::model::MasterView) -> Line<'static> {
     ];
     if master.limiting {
         spans.push(Span::raw(" "));
-        spans.push(Span::from(" LIMITADOR ").fg(Color::Black).bg(Color::Yellow));
+        spans.push(
+            Span::from(" LIMITADOR ")
+                .fg(theme.on_accent)
+                .bg(theme.meter_mid),
+        );
     }
     if master.clipping {
         spans.push(Span::raw(" "));
-        spans.push(Span::from(" SATURA ").fg(Color::Black).bg(error_color()));
+        spans.push(
+            Span::from(" SATURA ")
+                .fg(theme.on_accent)
+                .bg(theme.meter_clip),
+        );
     }
     Line::from(spans)
 }
@@ -1492,7 +1518,7 @@ pub fn transport_line(view: &ViewModel) -> Line<'static> {
             None => Span::raw(""),
         },
         if view.metronome {
-            Span::from("   ♩ clic").fg(Color::Yellow)
+            Span::from("   ♩ clic").fg(theme::get().accent2)
         } else {
             Span::raw("")
         },
@@ -1502,13 +1528,13 @@ pub fn transport_line(view: &ViewModel) -> Line<'static> {
         },
         match view.variant {
             Some(letter) => Span::from(format!("   variante {letter}"))
-                .fg(Color::Black)
+                .fg(on_accent())
                 .bg(accent()),
             None => Span::raw(""),
         },
         if t.hushed {
             Span::from("   PÁNICO: pausa ")
-                .fg(Color::Black)
+                .fg(on_accent())
                 .bg(error_color())
         } else {
             Span::raw("")
@@ -1583,7 +1609,7 @@ impl Widget for TimelineBar<'_> {
             }
             let span = Span::from(label.clone());
             spans.push(if i == view.current {
-                span.fg(Color::Black).bg(accent())
+                span.fg(on_accent()).bg(theme::get().section)
             } else {
                 span
             });
@@ -1862,9 +1888,9 @@ fn coverage(track: &crate::model::TrackView, from: f64, to: f64) -> usize {
 /// un hueco y el de los avisos donde se solapan.
 fn coverage_color(covered: usize) -> Color {
     match covered {
-        0 => dim(),
+        0 => theme::get().slice_gap,
         1 => wave_color(),
-        _ => warning_color(),
+        _ => theme::get().slice_overlap,
     }
 }
 
@@ -2047,7 +2073,7 @@ fn draw_wave_dots(track: &crate::model::TrackView, inner: Rect, buf: &mut Buffer
         let color = if mark {
             slice_color()
         } else if lit {
-            accent()
+            theme::get().slice_playing
         } else {
             coverage_color(coverage(track, from, to))
         };
@@ -2089,7 +2115,7 @@ fn draw_wave_bars(track: &crate::model::TrackView, inner: Rect, buf: &mut Buffer
         let color = if mark {
             slice_color()
         } else if lit {
-            accent()
+            theme::get().slice_playing
         } else {
             coverage_color(coverage(track, from, to))
         };
@@ -2169,7 +2195,7 @@ fn slice_numbers(
     for i in 0..track.slices.len() {
         if let Some(column) = slice_end_column(track, i, area.width) {
             let style = if selected == Some(i) {
-                Style::new().fg(Color::Black).bg(slice_color()).bold()
+                Style::new().fg(on_accent()).bg(slice_color()).bold()
             } else {
                 Style::new().fg(slice_color())
             };
@@ -2177,12 +2203,19 @@ fn slice_numbers(
         }
     }
     if playing && let Some(i) = track.playing_slice.filter(|&i| i < track.slices.len()) {
-        put(i, Style::new().fg(Color::Black).bg(accent()).bold(), buf);
+        put(
+            i,
+            Style::new()
+                .fg(on_accent())
+                .bg(theme::get().slice_playing)
+                .bold(),
+            buf,
+        );
     }
     if let Some(i) = selected.filter(|&i| i < track.slices.len()) {
         put(
             i,
-            Style::new().fg(Color::Black).bg(slice_color()).bold(),
+            Style::new().fg(on_accent()).bg(slice_color()).bold(),
             buf,
         );
     }
@@ -2640,7 +2673,10 @@ fn render_tracker(view: &ViewModel, buf: &mut Buffer, layout: &TrackerLayout) {
     Line::from(header).render(Rect { height: 1, ..inner }, buf);
 
     let visible = layout.visible();
-    let playing = Style::new().bg(playing_color()).fg(Color::White).bold();
+    let playing = Style::new()
+        .bg(playing_color())
+        .fg(theme::get().on_playing)
+        .bold();
     for (row, step) in (first..rows).take(visible).enumerate() {
         let here: Vec<bool> = positions.iter().map(|p| *p == Some(step)).collect();
         // Todas las pistas que suenan, en esta fila: la fila entera.
@@ -2974,9 +3010,9 @@ impl Widget for OccupancyPanel<'_> {
                 count.to_string()
             };
             let style = if count == 0 && marked(usize::MAX, c) {
-                Style::new().fg(Color::Black).bg(theme.suggestion).bold()
+                Style::new().fg(theme.on_accent).bg(theme.suggestion).bold()
             } else if count == 0 {
-                Style::new().fg(Color::Black).bg(theme.gap).bold()
+                Style::new().fg(theme.on_accent).bg(theme.gap).bold()
             } else if grid.current == Some(c) {
                 Style::new().bg(playing)
             } else {
@@ -3170,13 +3206,18 @@ impl Widget for MixerPanel<'_> {
             );
             let flag = |on: bool, bg: Color| {
                 if on {
-                    Style::new().fg(Color::Black).bg(bg).bold()
+                    Style::new().fg(on_accent()).bg(bg).bold()
                 } else {
                     Style::new().fg(dim())
                 }
             };
-            buf.set_string(area.x, below + 2, "M", flag(track.mute, error_color()));
-            buf.set_string(area.x + 2, below + 2, "S", flag(track.solo, Color::Yellow));
+            buf.set_string(area.x, below + 2, "M", flag(track.mute, theme::get().mute));
+            buf.set_string(
+                area.x + 2,
+                below + 2,
+                "S",
+                flag(track.solo, theme::get().solo),
+            );
             if track.clipping {
                 buf.set_string(
                     area.x + 4,
@@ -3201,12 +3242,13 @@ impl Widget for MixerPanel<'_> {
         let area = strip(shown as u16);
         let master = &view.master;
         buf.set_string(area.x, area.y, "master", Style::new().bold());
+        let theme = theme::get();
         let color = if master.clipping {
-            error_color()
+            theme.meter_clip
         } else if master.limiting {
-            Color::Yellow
+            theme.meter_mid
         } else {
-            meter_color()
+            theme.meter
         };
         draw_vertical_meter(master.level, area, meter_rows, color, buf);
         let below = area.y + 1 + meter_rows;
@@ -3216,7 +3258,7 @@ impl Widget for MixerPanel<'_> {
                 area.x,
                 below + 2,
                 "LIM",
-                Style::new().fg(Color::Black).bg(Color::Yellow),
+                Style::new().fg(theme.on_accent).bg(theme.meter_mid),
             );
         }
         if master.clipping {
@@ -3224,7 +3266,7 @@ impl Widget for MixerPanel<'_> {
                 area.x + 4,
                 below + 2,
                 "SAT",
-                Style::new().fg(Color::Black).bg(error_color()),
+                Style::new().fg(theme.on_accent).bg(theme.meter_clip),
             );
         }
     }
@@ -3452,9 +3494,9 @@ impl Widget for FxPanel<'_> {
             };
             let mut title = vec![name];
             if track.mute {
-                title.push(Span::from(" MUTE").fg(Color::Black).bg(error_color()));
+                title.push(Span::from(" MUTE").fg(on_accent()).bg(theme::get().mute));
             } else if track.solo {
-                title.push(Span::from(" SOLO").fg(Color::Black).bg(Color::Yellow));
+                title.push(Span::from(" SOLO").fg(on_accent()).bg(theme::get().solo));
             } else if !view.audible(i) {
                 title.push(Span::from(" (solo de otra)").fg(dim()));
             }

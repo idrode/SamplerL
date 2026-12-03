@@ -8,7 +8,7 @@
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph, Widget};
 
@@ -227,7 +227,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         crate::files_panel::FilesPanel(&files).render(area, frame.buffer_mut());
     }
     if let Some(area) = grid.editor.filter(|_| grid.floating) {
-        frame.render_widget(ratatui::widgets::Clear, area);
+        frame.render_widget(crate::theme::ClearPopup, area);
         popup = ui::draw_editor(frame, app, &view, area);
     }
     app.set_roll_area(roll_area);
@@ -467,7 +467,7 @@ fn tab_strip(dock: &Dock, shown: Tab, strip: Rect, buf: &mut Buffer) -> Vec<(Rec
             break;
         }
         let style = if *tab == shown {
-            Style::new().fg(Color::Black).bg(accent()).bold()
+            Style::new().fg(ui::on_accent()).bg(accent()).bold()
         } else {
             Style::new().fg(dim()).bg(theme.header)
         };

@@ -1913,16 +1913,47 @@ paleta de 256.
 
 | En `[colores]` | Para |
 | --- | --- |
-| `acento` | bordes, la pista elegida, la paleta |
+| `fondo` | fondo de toda la pantalla (con `[tema] fondo = "tema"`) |
+| `texto` | texto normal |
+| `fondo_panel` | fondo de los paneles que se limpian (explorador, visualizaciones, lanes) |
+| `fondo_popup` | fondo de los menús, la paleta y las ventanas flotantes |
 | `tenue` | texto secundario |
+| `borde` | bordes de los paneles sin el foco |
+| `acento` | lo elegido: la pista, la entrada de la paleta, los títulos |
+| `acento2` | acento secundario (metrónomo) |
+| `texto_sobre_acento` | texto sobre un fondo de color (lo elegido, `MUTE`, `SOLO`, avisos) |
+| `borde_foco` | borde y título del panel con el foco |
+| `cabecera` | fondo de la cabecera y de la barra de menús |
+| `texto_cabecera` | texto de la cabecera |
+| `seleccion` | fondo de la selección del editor |
+| `cursor` | cursor del editor (con la paleta del tema) |
+| `linea_actual` | fondo de la línea del cursor del editor (con la paleta del tema) |
+| `numeros_linea` | números de línea del editor (con la paleta del tema) |
+| `correcto` | en marcha, lo que va bien |
+| `aviso` | avisos (limitador, confirmaciones, cambios fuera del editor) |
 | `error` | errores |
+| `informacion` | mensajes informativos |
 | `linea_error` | fondo de la línea con error |
 | `aviso_pasos` | paso con error en `steps("...")` |
-| `aviso` | avisos (limitador, cambios fuera del editor) |
+| `busqueda` | fondo de lo encontrado en el editor |
 | `onda` | forma de onda |
 | `cortes` | marcas de los cortes |
-| `sonando` | fondo del paso que suena en el tracker |
-| `nivel` | medidores de nivel |
+| `corte_sonando` | el corte que suena en la onda |
+| `corte_hueco` | la onda en un hueco entre cortes |
+| `corte_solape` | la onda donde se solapan dos cortes |
+| `sonando` | fondo del paso que suena en el tracker (el cursor de reproducción) |
+| `texto_sonando` | texto del paso que suena en el tracker |
+| `nivel` | medidores de nivel: lo bajo |
+| `nivel_alto` | medidores de nivel: lo alto (el último cuarto) |
+| `nivel_limitando` | medidores de nivel con el limitador actuando |
+| `nivel_satura` | medidores de nivel saturando |
+| `regla` | lo lleno de la línea del compás bajo la cabecera |
+| `regla_vacia` | lo vacío de la línea del compás |
+| `seccion` | la sección que suena en la línea de tiempo |
+| `cue` | el cue en la cabecera |
+| `mute` | pista en silencio (`M`, `MUTE`) |
+| `solo` | pista en solo (`S`, `SOLO`) |
+| `grabando` | lo que se graba (y la línea del compás grabando) |
 | `hueco` | fondo de los pasos donde no suena nada en la vista de ocupación |
 | `sugerencia` | fondo de los huecos que se sugiere rellenar en la vista de ocupación |
 | `roll_tonica` | piano roll: fondo de las filas de la tónica (o de los do, sin `key()`) |
@@ -1931,11 +1962,11 @@ paleta de 256.
 | `roll_variacion` | piano roll: variaciones de `every`, `chance` y `fill` (en cursiva) |
 | `roll_generado` | piano roll: lo generado (`euclid`, `rotate`, `mutate`, `shuffle`...), que no se edita |
 | `roll_seleccion` | piano roll: fondo de la selección |
-| `borde` | bordes de los paneles sin el foco |
-| `borde_foco` | borde y título del panel con el foco |
-| `cabecera` | fondo de la cabecera y de la barra de menús |
-| `regla` | lo lleno de la línea del compás bajo la cabecera (sin ponerlo, el de `acento`; grabando, el de `error`) |
-| `regla_vacia` | lo vacío de la línea del compás (sin ponerlo, el de `tenue`) |
+| `espectro_bajo` | espectro y espectrograma: lo flojo |
+| `espectro_medio` | espectro y espectrograma: lo medio |
+| `espectro_alto` | espectro y espectrograma: lo fuerte y el borde |
+| `scope` | la línea del scope |
+| `ruedas` | las ruedas (`pitchwheel`, `spiral`) |
 
 | En `[colores.sintaxis]` | Para |
 | --- | --- |

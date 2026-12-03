@@ -57,6 +57,8 @@ impl App {
         self.error.as_ref().map(|e| &e.message).hash(&mut h);
         (self.loads, self.midi_events, self.lint.generation).hash(&mut h);
         self.adjust_idle_key().hash(&mut h);
+        // Un cambio de tema lo redibuja todo.
+        crate::theme::generation().hash(&mut h);
         Some(h.finish())
     }
 }

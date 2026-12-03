@@ -164,6 +164,10 @@ impl RollWindow {
     }
 
     pub fn draw(&mut self, frame: &mut Frame) {
+        crate::ui::themed(frame, |frame| self.draw_inner(frame));
+    }
+
+    fn draw_inner(&mut self, frame: &mut Frame) {
         let [panel, status] =
             Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(frame.area());
         self.area = panel;

@@ -84,6 +84,10 @@ pub struct Palette {
     /// cursor, selección, búsqueda y marcas del linter); `None`: los de
     /// siempre de la interfaz.
     pub editor: Option<EditorColors>,
+    /// Atributos de más por clase (negrita o cursiva, que respetan
+    /// `sintaxis_negrita` y `sintaxis_cursiva`): para separar clases del
+    /// mismo color en una paleta casi monocroma.
+    pub styles: &'static [(Class, Modifier)],
 }
 
 /// Los colores del editor que pone una paleta, además de los de sintaxis.
@@ -123,7 +127,8 @@ impl Fill {
     pub const NAMES: [(&str, Fill); 2] = [("paleta", Fill::Palette), ("terminal", Fill::Terminal)];
 }
 
-/// Las paletas incluidas; la primera, por defecto.
+/// Las paletas incluidas; la primera, la de `[editor] paleta` por defecto
+/// cuando no sigue al tema.
 pub const PALETTES: [Palette; 5] = [
     Palette {
         name: "oscura",
@@ -135,6 +140,7 @@ pub const PALETTES: [Palette; 5] = [
         exceptions: &[],
         light: false,
         editor: None,
+        styles: &[],
         colors: [
             rgb_ansi(0xd787ff, Color::LightMagenta), // palabra_clave
             rgb_ansi(0xff875f, Color::LightRed),     // constante
@@ -171,6 +177,7 @@ pub const PALETTES: [Palette; 5] = [
         exceptions: &[],
         light: true,
         editor: None,
+        styles: &[],
         colors: [
             rgb_ansi(0x8700af, Color::Magenta),  // palabra_clave
             rgb_ansi(0xaf0000, Color::Red),      // constante
@@ -207,6 +214,7 @@ pub const PALETTES: [Palette; 5] = [
         exceptions: &[],
         light: false,
         editor: None,
+        styles: &[],
         colors: [
             rgb_ansi(0xffff00, Color::LightYellow),  // palabra_clave
             rgb_ansi(0xff8700, Color::LightRed),     // constante
@@ -368,6 +376,7 @@ const fn catppuccin_palette(
         min_contrast: 4.5,
         exceptions,
         light,
+        styles: &[],
         colors: [
             rgb_ansi(f.mauve, ansi[0]),     // palabra_clave
             rgb_ansi(f.peach, ansi[1]),     // constante
@@ -416,6 +425,23 @@ const fn catppuccin_palette(
             hint: rgb_ansi(f.teal, Color::Cyan),
         }),
     }
+}
+
+/// Las clases que resalta `[tema] realce` (las de `Function`, `Keyword`,
+/// `Identifier` y `Operator` del `glow` de darkvoid).
+pub const GLOW: [Class; 6] = [
+    Class::Keyword,
+    Class::Function,
+    Class::Api,
+    Class::Definition,
+    Class::Variable,
+    Class::Operator,
+];
+
+/// Un color algo más claro (un cuarto del camino al blanco): el «brillo»
+/// de `[tema] realce`.
+pub fn glow(color: Color) -> Color {
+    crate::theme::themes::mix(Color::Rgb(255, 255, 255), color, 25)
 }
 
 /// Una paleta por su nombre.
@@ -467,7 +493,9 @@ impl Depth {
 pub struct SyntaxConfig {
     /// `[editor] sintaxis`.
     pub on: bool,
-    /// `[editor] paleta`.
+    /// `[editor] paleta`: la del tema (`"tema"`, por defecto) o una con
+    /// nombre (`palette`).
+    pub follow_theme: bool,
     pub palette: &'static Palette,
     /// `[editor] sintaxis_colores` (`None`: según la terminal).
     pub depth: Option<Depth>,
@@ -479,8 +507,14 @@ pub struct SyntaxConfig {
     pub overrides: Vec<(Class, Color)>,
     pub background: Option<Color>,
     pub text: Option<Color>,
-    /// `[editor] fondo`.
+    /// `[editor] fondo`, y si se escribió (si no, sigue a `[tema] fondo`).
     pub fill: Fill,
+    pub fill_set: bool,
+    /// `[tema] subrayado` (lo inválido, subrayado).
+    pub underline: bool,
+    /// `[tema] realce`: palabras clave, funciones, nombres y operadores en
+    /// negrita y algo más claros.
+    pub glow: bool,
 }
 
 impl SyntaxConfig {
@@ -488,14 +522,18 @@ impl SyntaxConfig {
     /// un `fondo` propio en `[colores.sintaxis]`): no se lee en una
     /// terminal oscura.
     pub fn warning(&self) -> Option<String> {
-        (self.on && self.palette.light && self.fill == Fill::Terminal && self.background.is_none())
-            .then(|| {
-                format!(
-                    "[editor] fondo = \"terminal\" con la paleta {}: sus colores son para un fondo \
+        (self.on
+            && !self.follow_theme
+            && self.palette.light
+            && self.fill == Fill::Terminal
+            && self.background.is_none())
+        .then(|| {
+            format!(
+                "[editor] fondo = \"terminal\" con la paleta {}: sus colores son para un fondo \
                      claro y no se leen en una terminal oscura; usa fondo = \"paleta\"",
-                    self.palette.name
-                )
-            })
+                self.palette.name
+            )
+        })
     }
 }
 
@@ -511,6 +549,10 @@ impl Default for SyntaxConfig {
             background: None,
             text: None,
             fill: Fill::Palette,
+            fill_set: false,
+            underline: true,
+            glow: false,
+            follow_theme: true,
         }
     }
 }
@@ -619,12 +661,17 @@ impl SyntaxTheme {
         }
     }
 
-    /// Resuelve la configuración para una terminal de `depth` colores.
+    /// Resuelve la configuración para una terminal de `depth` colores, con
+    /// la paleta de `config.palette`.
     pub fn build(config: &SyntaxConfig, depth: Depth) -> SyntaxTheme {
+        SyntaxTheme::build_with(config, config.palette, depth)
+    }
+
+    /// Como [`SyntaxTheme::build`], con otra paleta (la del tema).
+    pub fn build_with(config: &SyntaxConfig, palette: &Palette, depth: Depth) -> SyntaxTheme {
         if !config.on {
             return SyntaxTheme::off();
         }
-        let palette = config.palette;
         let rgb = |rgb: Option<(u8, u8, u8)>| rgb.map(|(r, g, b)| Color::Rgb(r, g, b));
         let resolve = |color: Color, ansi: Option<Color>| match depth {
             Depth::TrueColor => color,
@@ -635,8 +682,10 @@ impl SyntaxTheme {
         for (i, class) in Class::ALL.iter().enumerate() {
             let p = palette.colors[i];
             let over = config.overrides.iter().rev().find(|(c, _)| c == class);
+            let glows = config.glow && GLOW.contains(class);
             let color = match over {
                 Some((_, c)) => Some(resolve(*c, None)),
+                None if glows => rgb(p.rgb).map(|c| resolve(glow(c), p.ansi)),
                 None => rgb(p.rgb).map(|c| resolve(c, p.ansi)),
             };
             let mut style = Style::new();
@@ -646,8 +695,23 @@ impl SyntaxTheme {
             match class {
                 Class::Keyword if config.bold => style = style.add_modifier(Modifier::BOLD),
                 Class::Comment if config.italic => style = style.add_modifier(Modifier::ITALIC),
-                Class::Invalid => style = style.add_modifier(Modifier::UNDERLINED),
+                Class::Invalid if config.underline => {
+                    style = style.add_modifier(Modifier::UNDERLINED)
+                }
                 _ => {}
+            }
+            if glows && config.bold {
+                style = style.add_modifier(Modifier::BOLD);
+            }
+            for (_, extra) in palette.styles.iter().filter(|(c, _)| c == class) {
+                let mut extra = *extra;
+                if !config.bold {
+                    extra.remove(Modifier::BOLD);
+                }
+                if !config.italic {
+                    extra.remove(Modifier::ITALIC);
+                }
+                style = style.add_modifier(extra);
             }
             // En 16 colores, la API en negrita: se distingue de las demás
             // funciones aunque el color se parezca.
@@ -688,7 +752,8 @@ impl SyntaxTheme {
             let current = paint(e.current_line);
             let current_line = match current {
                 Some(c) if Some(c) != background => Style::new().bg(c),
-                _ => Style::new().add_modifier(Modifier::UNDERLINED),
+                _ if config.underline => Style::new().add_modifier(Modifier::UNDERLINED),
+                _ => Style::new(),
             };
             // El cursor, invertido (como el del widget: las capas lo
             // reconocen así): el color del texto hace de fondo.

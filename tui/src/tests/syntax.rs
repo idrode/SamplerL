@@ -534,11 +534,11 @@ fn the_editor_palette_changes_live_without_restarting() {
     let (_, mut app, _engine) = open("syntax_live_palette", Some(CTP_SONG));
     // Como al arrancar: la configuración en el tema y en la app.
     let config = Config::parse(
-        "[editor]\npaleta = \"contraste\"\nsintaxis_colores = \"truecolor\"\n",
+        "[tema]\nnombre = \"sampler\"\n[editor]\npaleta = \"contraste\"\nsintaxis_colores = \"truecolor\"\n",
         true,
         "c",
     );
-    theme::set(config.theme);
+    theme::install(config.look.clone());
     app.set_config(&config);
     let api = |app: &mut App| {
         let buffer = draw(app, 120, 40);
@@ -549,7 +549,8 @@ fn the_editor_palette_changes_live_without_restarting() {
         api(&mut app),
         (Color::Rgb(0x5f, 0xff, 0xff), Color::Rgb(0, 0, 0))
     );
-    // contraste → catppuccin-latte → catppuccin-frappe → oscura.
+    // contraste → catppuccin-latte → catppuccin-frappe → la del tema
+    // (`sampler`: oscura).
     let _ = app.run_action(Action::EditorPalette);
     assert!(app.view().message.contains("catppuccin-latte"));
     assert_eq!(
@@ -562,17 +563,17 @@ fn the_editor_palette_changes_live_without_restarting() {
         (Color::Rgb(0x8c, 0xaa, 0xee), Color::Rgb(0x30, 0x34, 0x46))
     );
     let _ = app.run_action(Action::EditorPalette);
-    assert!(app.view().message.contains("oscura"));
+    assert!(app.view().message.contains("la del tema (sampler)"));
     assert_eq!(api(&mut app), (Color::Rgb(0x5f, 0xd7, 0xff), Color::Reset));
     // Los colores del editor vuelven a los de siempre (selección azul).
     assert_eq!(app.editor.selection_style().bg, Some(Color::LightBlue));
     // Con `fondo = "terminal"`, pasar a Latte avisa en la interfaz.
     let config = Config::parse(
-        "[editor]\npaleta = \"contraste\"\nfondo = \"terminal\"\nsintaxis_colores = \"truecolor\"\n",
+        "[tema]\nnombre = \"sampler\"\n[editor]\npaleta = \"contraste\"\nfondo = \"terminal\"\nsintaxis_colores = \"truecolor\"\n",
         true,
         "c",
     );
-    theme::set(config.theme);
+    theme::install(config.look.clone());
     app.set_config(&config);
     let _ = app.run_action(Action::EditorPalette);
     let message = app.view().message;

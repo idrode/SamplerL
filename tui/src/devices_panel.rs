@@ -11,7 +11,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Paragraph, Widget};
+use ratatui::widgets::{Block, Paragraph, Widget};
 use ratatui_textarea::{Input, Key};
 
 use crate::devices::{DevicesView, Entry, Kind};
@@ -142,7 +142,7 @@ pub fn popup_area(screen: Rect, view: &DevicesView) -> Rect {
 
 impl Widget for DevicesPanel<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        Clear.render(area, buf);
+        crate::theme::Clear.render(area, buf);
         let block = Block::bordered()
             .border_style(Style::new().fg(accent()))
             .title(format!(" {} ", self.title))

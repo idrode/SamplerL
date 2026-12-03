@@ -194,11 +194,11 @@ impl Widget for BarLine {
         }
         let theme = crate::theme::get();
         let full = if self.recording {
-            theme.error
+            theme.recording
         } else {
-            theme.ruler.unwrap_or(theme.accent)
+            theme.ruler
         };
-        let empty = theme.ruler_empty.unwrap_or(theme.dim);
+        let empty = theme.ruler_empty;
         let ascii = crate::theme::ascii();
         for (i, (c, part)) in cells(&self, area.width, ascii).into_iter().enumerate() {
             let color: Color = match part {

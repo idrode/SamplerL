@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Style, Stylize};
 use ratatui::text::Line;
-use ratatui::widgets::{Block, Clear, Widget};
+use ratatui::widgets::{Block, Widget};
 
 use crate::files::{Kind, Row};
 use crate::model::Waveform;
@@ -143,7 +143,7 @@ impl Widget for FilesPanel<'_> {
         let view = self.0;
         let theme = crate::theme::get();
         let ascii = crate::theme::ascii();
-        Clear.render(area, buf);
+        crate::theme::Clear.render(area, buf);
         let block = if view.focused {
             Block::bordered()
                 .border_style(Style::new().fg(theme.border_focus))
@@ -176,7 +176,7 @@ impl Widget for FilesPanel<'_> {
             };
             if selected {
                 style = if view.focused {
-                    style.fg(Color::Black).bg(theme.accent)
+                    style.fg(theme.on_accent).bg(theme.accent)
                 } else {
                     style.bg(theme.header)
                 };
@@ -231,7 +231,7 @@ impl Widget for FilesPanel<'_> {
         }
         if let (Some(rect), Some((label, text))) = (layout.input, &view.input) {
             let line = Line::from(format!("{label}{text}▏"))
-                .fg(Color::Black)
+                .fg(theme.on_accent)
                 .bg(theme.accent);
             buf.set_style(rect, Style::new().bg(theme.accent));
             line.render(rect, buf);

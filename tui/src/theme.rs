@@ -6,30 +6,32 @@
 //! `#rrggbb` se cambian por el más cercano de la paleta de 256 colores: se
 //! ven parecidos en cualquier terminal.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::ops::{Deref, DerefMut};
 use std::str::FromStr;
 
-use ratatui::style::Color;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::widgets::Widget;
 
+use crate::syntax::{Depth, SyntaxConfig, SyntaxTheme};
+
+pub mod roles;
+pub mod themes;
+
+pub use roles::{Colors, Role};
+
+/// El tema ya resuelto para la terminal: un color por rol (los campos de
+/// [`Colors`], a los que se llega directamente: `theme.accent`), los de las
+/// pistas y la sintaxis del editor. Es lo que lee el dibujo, sin búsquedas
+/// ni conversiones por celda; se rehace solo al arrancar y al cambiar de
+/// tema ([`Settings::build`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Theme {
-    /// Bordes, la pista elegida, la paleta...
-    pub accent: Color,
-    /// Texto secundario.
-    pub dim: Color,
-    pub error: Color,
-    /// Fondo de la línea con error.
-    pub error_line: Color,
-    /// Paso con error en `steps("...")`.
-    pub diagnostic: Color,
-    pub warning: Color,
-    /// Forma de onda y marcas de los cortes.
-    pub wave: Color,
-    pub slice: Color,
-    /// Fondo del paso que suena en el tracker.
-    pub playing: Color,
-    /// Medidores de nivel.
-    pub meter: Color,
+    /// El nombre del tema (`[tema] nombre`).
+    pub name: &'static str,
+    pub colors: Colors,
     /// Resaltado en vivo del código al sonar: un color por pista (en el
     /// orden del script, y vuelta a empezar) y su versión apagada, para
     /// las pistas que no están seleccionadas.
@@ -37,31 +39,84 @@ pub struct Theme {
     pub highlight_dim: [Color; HIGHLIGHT_COLORS],
     /// Cómo se marca lo que suena (`[resaltado] estilo`).
     pub highlight_mode: HighlightMode,
-    /// Vista de ocupación: fondo de los pasos donde no suena nada y de los
-    /// huecos que se sugiere rellenar.
-    pub gap: Color,
-    pub suggestion: Color,
-    /// Piano roll: fondo de las filas de la tónica y de la escala de
-    /// `key()`, notas fuera de la escala, variaciones de `every`/`chance`,
-    /// lo generado y la selección.
-    pub roll_tonic: Color,
-    pub roll_scale: Color,
-    pub roll_outside: Color,
-    pub roll_variation: Color,
-    pub roll_generated: Color,
-    pub roll_selection: Color,
-    /// Bordes de los paneles sin el foco, el del panel con el foco y la
-    /// cabecera de arriba (transporte, menús).
-    pub border: Color,
-    pub border_focus: Color,
-    pub header: Color,
-    /// La línea del compás bajo la cabecera: lo lleno y lo vacío (`None`:
-    /// el acento y el tenue, también si se cambian).
-    pub ruler: Option<Color>,
-    pub ruler_empty: Option<Color>,
+    /// Si se pinta el fondo del tema en toda la pantalla (`[tema] fondo =
+    /// "tema"` con un tema que tiene fondo, y sin `NO_COLOR`).
+    pub fill: bool,
+    /// El tema es claro.
+    pub light: bool,
+    /// `[tema] realce`.
+    pub glow: bool,
+    /// `[tema] negrita`, `cursiva` y `subrayado`.
+    pub attrs: Attrs,
     /// Colores de sintaxis del editor (`[editor] paleta` y
     /// `[colores.sintaxis]`), ya resueltos para la terminal.
-    pub syntax: crate::syntax::SyntaxTheme,
+    pub syntax: SyntaxTheme,
+}
+
+impl Deref for Theme {
+    type Target = Colors;
+    fn deref(&self) -> &Colors {
+        &self.colors
+    }
+}
+
+impl DerefMut for Theme {
+    fn deref_mut(&mut self) -> &mut Colors {
+        &mut self.colors
+    }
+}
+
+/// Los atributos que se pueden apagar (`[tema] negrita`, `cursiva` y
+/// `subrayado`): apagados, se quitan de todo lo dibujado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Attrs {
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+}
+
+impl Default for Attrs {
+    fn default() -> Self {
+        Attrs {
+            bold: true,
+            italic: true,
+            underline: true,
+        }
+    }
+}
+
+impl Attrs {
+    /// Los modificadores que hay que quitar.
+    pub fn off(self) -> Modifier {
+        let mut m = Modifier::empty();
+        if !self.bold {
+            m |= Modifier::BOLD;
+        }
+        if !self.italic {
+            m |= Modifier::ITALIC;
+        }
+        if !self.underline {
+            m |= Modifier::UNDERLINED;
+        }
+        m
+    }
+}
+
+/// Dónde se pinta el fondo (`[tema] fondo`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Background {
+    /// El del tema, en toda la pantalla (`"tema"`).
+    #[default]
+    Theme,
+    /// El de la terminal, con su transparencia (`"terminal"`).
+    Terminal,
+}
+
+impl Background {
+    pub const NAMES: [(&str, Background); 2] = [
+        ("tema", Background::Theme),
+        ("terminal", Background::Terminal),
+    ];
 }
 
 /// Cómo se marca en el código lo que suena.
@@ -89,152 +144,288 @@ impl HighlightMode {
 /// Colores del resaltado en vivo (uno por pista del motor).
 pub const HIGHLIGHT_COLORS: usize = engine::MAX_TRACKS;
 
-/// Los de siempre: rosa, celeste, amarillo, verde, lila, naranja, azul y
-/// rojo de la paleta de 256 (se ven en cualquier terminal).
-const HIGHLIGHT: [Color; HIGHLIGHT_COLORS] = [
-    Color::Indexed(205),
-    Color::Indexed(81),
-    Color::Indexed(221),
-    Color::Indexed(120),
-    Color::Indexed(141),
-    Color::Indexed(209),
-    Color::Indexed(75),
-    Color::Indexed(167),
-];
+/// Todo lo que decide el tema, como se pidió (sin resolver): `[tema]`,
+/// `[colores]`, `[colores.sintaxis]`, `[editor] paleta`, `[resaltado]` y la
+/// terminal. Con esto se rehace el tema al cambiarlo en vivo (también en
+/// las ventanas aparte, con sus propias sobrescrituras).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    /// `[tema] nombre`.
+    pub name: String,
+    /// `[tema] fondo`.
+    pub background: Background,
+    /// `[tema] realce`.
+    pub glow: bool,
+    /// `[tema] negrita`, `cursiva` y `subrayado`.
+    pub attrs: Attrs,
+    /// `[colores]`: los roles fijados por el usuario, tal cual se
+    /// escribieron (se pasan a la terminal al resolver).
+    pub overrides: Vec<(Role, Color)>,
+    /// `[resaltado] colores` (vacío: los del tema).
+    pub tracks: Vec<Color>,
+    /// `[resaltado] estilo`.
+    pub highlight_mode: HighlightMode,
+    /// `[editor] paleta`, `sintaxis*`, `fondo` y `[colores.sintaxis]`.
+    pub syntax: SyntaxConfig,
+    /// Cuántos colores tiene la terminal (la interfaz) y con cuántos se
+    /// resuelve la sintaxis (`[editor] sintaxis_colores`).
+    pub depth: Depth,
+    pub syntax_depth: Depth,
+    /// `NO_COLOR`: sin colores de sintaxis ni fondo pintado.
+    pub no_color: bool,
+}
 
-impl Default for Theme {
+impl Default for Settings {
     fn default() -> Self {
-        Theme {
-            accent: Color::Cyan,
-            dim: Color::DarkGray,
-            error: Color::Red,
-            error_line: Color::Indexed(52),
-            diagnostic: Color::LightRed,
-            warning: Color::Yellow,
-            wave: Color::Gray,
-            slice: Color::Yellow,
-            playing: Color::Blue,
-            meter: Color::Green,
-            highlight: HIGHLIGHT,
-            highlight_dim: HIGHLIGHT.map(|c| dimmed(c, false)),
+        Settings {
+            name: themes::DEFAULT.to_string(),
+            background: Background::Theme,
+            glow: false,
+            attrs: Attrs::default(),
+            overrides: Vec::new(),
+            tracks: Vec::new(),
             highlight_mode: HighlightMode::Background,
-            gap: Color::Indexed(88),
-            suggestion: Color::Indexed(28),
-            roll_tonic: Color::Indexed(238),
-            roll_scale: Color::Indexed(235),
-            roll_outside: Color::Indexed(203),
-            roll_variation: Color::Indexed(180),
-            roll_generated: Color::Indexed(245),
-            roll_selection: Color::Indexed(24),
-            border: Color::Indexed(240),
-            border_focus: Color::Cyan,
-            header: Color::Indexed(236),
-            ruler: None,
-            ruler_empty: None,
-            syntax: crate::syntax::SyntaxTheme::default(),
+            syntax: SyntaxConfig::default(),
+            depth: Depth::Colors256,
+            syntax_depth: Depth::Colors256,
+            no_color: false,
         }
     }
 }
 
-/// Nombres de los colores del tema en `[colores]`, con su campo.
-pub const NAMES: &[&str] = &[
-    "acento",
-    "tenue",
-    "error",
-    "linea_error",
-    "aviso_pasos",
-    "aviso",
-    "onda",
-    "cortes",
-    "sonando",
-    "nivel",
-    "hueco",
-    "sugerencia",
-    "roll_tonica",
-    "roll_escala",
-    "roll_fuera",
-    "roll_variacion",
-    "roll_generado",
-    "roll_seleccion",
-    "borde",
-    "borde_foco",
-    "cabecera",
-    "regla",
-    "regla_vacia",
-];
+impl Settings {
+    /// El tema pedido (o el de por defecto, si no existe).
+    pub fn spec(&self) -> &'static themes::Spec {
+        themes::find(&self.name).unwrap_or(themes::THEMES[0])
+    }
 
-/// Qué pinta cada color de [`NAMES`] (para la guía).
-#[cfg(test)]
-pub const DESCRIPTIONS: &[&str] = &[
-    "bordes, la pista elegida, la paleta",
-    "texto secundario",
-    "errores",
-    "fondo de la línea con error",
-    "paso con error en `steps(\"...\")`",
-    "avisos (limitador, cambios fuera del editor)",
-    "forma de onda",
-    "marcas de los cortes",
-    "fondo del paso que suena en el tracker",
-    "medidores de nivel",
-    "fondo de los pasos donde no suena nada en la vista de ocupación",
-    "fondo de los huecos que se sugiere rellenar en la vista de ocupación",
-    "piano roll: fondo de las filas de la tónica (o de los do, sin `key()`)",
-    "piano roll: fondo de las filas de las notas de la escala de `key()`",
-    "piano roll: notas fuera de la escala de `key()`",
-    "piano roll: variaciones de `every`, `chance` y `fill` (en cursiva)",
-    "piano roll: lo generado (`euclid`, `rotate`, `mutate`, `shuffle`...), que no se edita",
-    "piano roll: fondo de la selección",
-    "bordes de los paneles sin el foco",
-    "borde y título del panel con el foco",
-    "fondo de la cabecera y de la barra de menús",
-    "lo lleno de la línea del compás bajo la cabecera (sin ponerlo, el de `acento`; grabando, el de `error`)",
-    "lo vacío de la línea del compás (sin ponerlo, el de `tenue`)",
-];
+    /// Resuelve el tema para la terminal.
+    pub fn build(&self) -> Theme {
+        let spec = self.spec();
+        let colors = themes::resolve(spec, &self.overrides, self.depth);
+        let truecolor = self.depth == Depth::TrueColor;
+        let wanted: &[Color] = if self.tracks.is_empty() {
+            &spec.base.tracks
+        } else {
+            &self.tracks
+        };
+        let mut highlight = [Color::Reset; HIGHLIGHT_COLORS];
+        let mut highlight_dim = [Color::Reset; HIGHLIGHT_COLORS];
+        for i in 0..HIGHLIGHT_COLORS {
+            let raw = wanted[i % wanted.len()];
+            highlight[i] = themes::at_depth(raw, self.depth, None);
+            let dim = dimmed(raw, truecolor);
+            highlight_dim[i] = if self.depth == Depth::Colors16 {
+                downgrade16(dim)
+            } else {
+                dim
+            };
+        }
+        let syntax = if self.no_color {
+            SyntaxTheme::off()
+        } else {
+            let mut config = self.syntax.clone();
+            config.bold &= self.attrs.bold;
+            config.italic &= self.attrs.italic;
+            config.underline &= self.attrs.underline;
+            config.glow = self.glow;
+            if self.background == Background::Terminal && !config.fill_set {
+                config.fill = crate::syntax::Fill::Terminal;
+            }
+            let derived;
+            let palette: &crate::syntax::Palette = if config.follow_theme {
+                match spec.syntax {
+                    Some(p) => p,
+                    None => {
+                        derived = derived_palette(spec, &self.overrides);
+                        &derived
+                    }
+                }
+            } else {
+                config.palette
+            };
+            SyntaxTheme::build_with(&config, palette, self.syntax_depth)
+        };
+        Theme {
+            name: spec.name,
+            colors,
+            highlight,
+            highlight_dim,
+            highlight_mode: self.highlight_mode,
+            fill: self.background == Background::Theme
+                && !self.no_color
+                && colors.bg != Color::Reset,
+            light: spec.light,
+            glow: self.glow,
+            attrs: self.attrs,
+            syntax,
+        }
+    }
+
+    /// El aviso de un tema claro sin su fondo.
+    pub fn warning(&self) -> Option<String> {
+        let spec = self.spec();
+        (spec.light && self.background == Background::Terminal).then(|| {
+            format!(
+                "[tema] fondo = \"terminal\" con el tema {}: es claro y no se lee en una terminal \
+                 oscura; usa fondo = \"tema\"",
+                spec.name
+            )
+        })
+    }
+}
+
+/// La paleta del editor de un tema que no trae la suya: cada clase, con el
+/// color de un rol (la asignación, en «Cómo añadir un tema» de
+/// `docs/TEMAS.md`).
+pub fn derived_palette(spec: &themes::Spec, user: &[(Role, Color)]) -> crate::syntax::Palette {
+    use crate::syntax::{CLASSES, EditorColors, Paint, Palette};
+    let (raw, _) = themes::resolve_raw(spec, user);
+    let get = |r: Role| raw[r.index()];
+    let paint = |r: Role| {
+        let c = get(r);
+        Paint {
+            rgb: rgb(c),
+            ansi: Some(downgrade16(c)),
+        }
+    };
+    let plain = Paint {
+        rgb: None,
+        ansi: None,
+    };
+    let order: [Option<Role>; CLASSES] = [
+        Some(Role::Accent),  // palabra_clave
+        Some(Role::Warning), // constante
+        Some(Role::Dim),     // comentario
+        Some(Role::Good),    // cadena
+        Some(Role::Accent2), // numero
+        Some(Role::Fg),      // operador
+        Some(Role::Dim),     // separador
+        Some(Role::Fg),      // delimitador
+        Some(Role::Info),    // funcion_api
+        Some(Role::Fg),      // funcion
+        Some(Role::Info),    // biblioteca
+        Some(Role::Accent2), // parametro
+        Some(Role::Fg),      // clave
+        Some(Role::Accent),  // definicion
+        None,                // variable
+        Some(Role::Accent2), // nota
+        Some(Role::Dim),     // silencio
+        Some(Role::Error),   // acento
+        Some(Role::Info),    // legato
+        Some(Role::Good),    // corte
+        Some(Role::Accent),  // efecto_paso
+        Some(Role::Warning), // modificador
+        Some(Role::Error),   // invalido
+    ];
+    let colors = order.map(|r| r.map_or(plain, paint));
+    let bg = rgb(get(Role::Bg));
+    Palette {
+        name: spec.name,
+        description: spec.description,
+        reference: bg.unwrap_or((0x1c, 0x1c, 0x1c)),
+        background: bg,
+        text: rgb(get(Role::Fg)),
+        min_contrast: 4.5,
+        exceptions: &[],
+        light: spec.light,
+        colors,
+        styles: &[],
+        editor: bg.map(|_| EditorColors {
+            line_number: paint(Role::LineNumber),
+            line_number_current: paint(Role::Accent),
+            current_line: paint(Role::CurrentLine),
+            cursor: paint(Role::Cursor),
+            cursor_text: paint(Role::Bg),
+            selection: paint(Role::Selection),
+            search: paint(Role::Search),
+            search_text: paint(Role::OnAccent),
+            error: paint(Role::Error),
+            warning: paint(Role::Warning),
+            hint: paint(Role::Info),
+        }),
+    }
+}
+
+impl Default for Theme {
+    /// `sampler`, el aspecto de siempre (el de los tests).
+    fn default() -> Self {
+        Settings {
+            name: themes::SAMPLER.name.to_string(),
+            ..Settings::default()
+        }
+        .build()
+    }
+}
+
+/// Las claves de `[colores]` (los roles) y las demás.
+pub fn names() -> Vec<&'static str> {
+    Role::ALL.iter().map(|r| r.key()).collect()
+}
 
 impl Theme {
-    pub fn set(&mut self, name: &str, color: Color) -> bool {
-        match name {
-            "regla" => {
-                self.ruler = Some(color);
-                return true;
-            }
-            "regla_vacia" => {
-                self.ruler_empty = Some(color);
-                return true;
-            }
-            _ => {}
+    /// El estilo de base de la pantalla: el fondo y el texto del tema (si
+    /// se pinta el fondo).
+    pub fn base_style(&self) -> Option<Style> {
+        self.fill
+            .then(|| Style::new().bg(self.colors.bg).fg(self.colors.fg))
+    }
+}
+
+/// Pinta el fondo y el texto del tema en `area` (toda la pantalla, al
+/// empezar cada cuadro), si se pinta.
+pub fn paint_background(buf: &mut Buffer, area: Rect) {
+    if let Some(style) = get().base_style() {
+        buf.set_style(area, style);
+    }
+}
+
+/// Al acabar cada cuadro: quita los atributos apagados (`[tema] negrita`,
+/// `cursiva`, `subrayado`). Con todos encendidos, nada.
+pub fn finish(buf: &mut Buffer) {
+    let off = get().attrs.off();
+    if off.is_empty() {
+        return;
+    }
+    for cell in buf.content.iter_mut() {
+        cell.modifier.remove(off);
+    }
+}
+
+/// Como [`ratatui::widgets::Clear`], y además el fondo de los paneles del
+/// tema (si se pinta).
+pub struct Clear;
+
+impl Widget for Clear {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        ratatui::widgets::Clear.render(area, buf);
+        let theme = get();
+        if theme.fill {
+            buf.set_style(area, Style::new().bg(theme.bg_panel).fg(theme.fg));
         }
-        let slot = match name {
-            "acento" => &mut self.accent,
-            "tenue" => &mut self.dim,
-            "error" => &mut self.error,
-            "linea_error" => &mut self.error_line,
-            "aviso_pasos" => &mut self.diagnostic,
-            "aviso" => &mut self.warning,
-            "onda" => &mut self.wave,
-            "cortes" => &mut self.slice,
-            "sonando" => &mut self.playing,
-            "nivel" => &mut self.meter,
-            "hueco" => &mut self.gap,
-            "sugerencia" => &mut self.suggestion,
-            "roll_tonica" => &mut self.roll_tonic,
-            "roll_escala" => &mut self.roll_scale,
-            "roll_fuera" => &mut self.roll_outside,
-            "roll_variacion" => &mut self.roll_variation,
-            "roll_generado" => &mut self.roll_generated,
-            "roll_seleccion" => &mut self.roll_selection,
-            "borde" => &mut self.border,
-            "borde_foco" => &mut self.border_focus,
-            "cabecera" => &mut self.header,
-            _ => return false,
-        };
-        *slot = color;
-        true
+    }
+}
+
+/// Como [`Clear`], con el fondo de los menús y las ventanas flotantes.
+pub struct ClearPopup;
+
+impl Widget for ClearPopup {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        ratatui::widgets::Clear.render(area, buf);
+        let theme = get();
+        if theme.fill {
+            buf.set_style(area, Style::new().bg(theme.bg_popup).fg(theme.fg));
+        }
     }
 }
 
 thread_local! {
     static THEME: Cell<Theme> = Cell::new(Theme::default());
+    /// Lo que se pidió (para rehacer el tema al cambiarlo en vivo).
+    static SETTINGS: RefCell<Option<Settings>> = const { RefCell::new(None) };
+    /// Cuántas veces ha cambiado el tema (la caché del dibujo en reposo
+    /// lo mira: un cambio redibuja todo).
+    static GENERATION: Cell<u64> = const { Cell::new(0) };
     /// Dibujar sin Braille ni bloques: solo ASCII (ver [`set_ascii`]).
     static ASCII: Cell<bool> = const { Cell::new(false) };
     /// `[interfaz] bajo_consumo`: sin Braille en el scope ni las ruedas
@@ -309,6 +500,47 @@ pub fn ascii() -> bool {
 /// Pone el tema de este hilo (el que dibuja).
 pub fn set(theme: Theme) {
     THEME.with(|t| t.set(theme));
+    GENERATION.with(|g| g.set(g.get() + 1));
+}
+
+/// Pone el tema que piden unos ajustes (y los guarda, para cambiarlo en
+/// vivo después).
+pub fn install(settings: Settings) {
+    let theme = settings.build();
+    SETTINGS.with(|s| *s.borrow_mut() = Some(settings));
+    set(theme);
+}
+
+/// Los ajustes del tema de este hilo (los de por defecto si no se
+/// pusieron).
+pub fn settings() -> Settings {
+    SETTINGS.with(|s| s.borrow().clone()).unwrap_or_default()
+}
+
+/// Cambia algo de los ajustes y rehace el tema.
+pub fn update(change: impl FnOnce(&mut Settings)) {
+    let mut settings = settings();
+    change(&mut settings);
+    install(settings);
+}
+
+#[allow(dead_code)]
+/// Cambia al tema `name` (con las mismas sobrescrituras); si no existe, no
+/// cambia nada y lo dice.
+pub fn switch(name: &str) -> Result<(), String> {
+    let Some(spec) = themes::find(name) else {
+        return Err(format!(
+            "el tema «{name}» no existe (hay: {})",
+            themes::names().join(", ")
+        ));
+    };
+    update(|s| s.name = spec.name.to_string());
+    Ok(())
+}
+
+/// Cuántas veces ha cambiado el tema en este hilo.
+pub fn generation() -> u64 {
+    GENERATION.with(Cell::get)
 }
 
 pub fn get() -> Theme {
@@ -326,20 +558,6 @@ pub fn truecolor() -> bool {
 pub fn parse(text: &str, truecolor: bool) -> Option<Color> {
     let color = Color::from_str(text.trim()).ok()?;
     Some(if truecolor { color } else { downgrade(color) })
-}
-
-impl Theme {
-    /// Los colores del resaltado (uno o más; si son menos que las pistas,
-    /// se repiten) y sus versiones apagadas.
-    pub fn set_highlight(&mut self, colors: &[Color], truecolor: bool) {
-        if colors.is_empty() {
-            return;
-        }
-        for i in 0..HIGHLIGHT_COLORS {
-            self.highlight[i] = colors[i % colors.len()];
-            self.highlight_dim[i] = dimmed(self.highlight[i], truecolor);
-        }
-    }
 }
 
 /// Un color más apagado (a menos de la mitad de luz), para el fondo de lo
@@ -498,7 +716,10 @@ pub fn downgrade(color: Color) -> Color {
 }
 
 #[cfg(test)]
-mod tests {
+mod tests;
+
+#[cfg(test)]
+mod basic_tests {
     use super::*;
 
     #[test]

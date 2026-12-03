@@ -6,9 +6,9 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Widget};
+use ratatui::widgets::{Block, Widget};
 
 use crate::config::{Bound, Keymap};
 use crate::palette::{ACTIONS, Action};
@@ -314,14 +314,14 @@ impl Widget for MenuBar<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let theme = crate::theme::get();
         // Tapa lo que hubiera debajo (sin fila propia, la cabecera).
-        Clear.render(area, buf);
+        crate::theme::ClearPopup.render(area, buf);
         buf.set_style(area, Style::new().bg(theme.header));
         for (i, (menu, rect)) in Menu::ALL.iter().zip(bar_layout(area)).enumerate() {
             if rect.width == 0 {
                 break;
             }
             let base = if self.open == Some(i) {
-                Style::new().fg(Color::Black).bg(theme.accent).bold()
+                Style::new().fg(theme.on_accent).bg(theme.accent).bold()
             } else {
                 Style::new().bg(theme.header)
             };
@@ -396,7 +396,7 @@ fn entries(
     buf: &mut Buffer,
 ) {
     let theme = crate::theme::get();
-    Clear.render(area, buf);
+    crate::theme::ClearPopup.render(area, buf);
     let block = Block::bordered().border_style(Style::new().fg(theme.border_focus));
     let inner = block.inner(area);
     block.render(area, buf);
@@ -410,7 +410,7 @@ fn entries(
         let y = inner.y + row as u16;
         let lit = i == selected && active;
         let style = if lit {
-            Style::new().fg(Color::Black).bg(theme.accent)
+            Style::new().fg(theme.on_accent).bg(theme.accent)
         } else if i == selected {
             Style::new().bg(theme.header).bold()
         } else {
@@ -429,7 +429,7 @@ fn entries(
         );
         buf.set_string(inner.x + 1, y, name, style);
         if keys + 2 <= inner.width {
-            let color = if lit { Color::Black } else { theme.dim };
+            let color = if lit { theme.on_accent } else { theme.dim };
             buf.set_string(inner.right() - keys - 1, y, &item.keys, style.fg(color));
         }
     }

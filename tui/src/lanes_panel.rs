@@ -9,7 +9,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear, Widget};
+use ratatui::widgets::{Block, Widget};
 use script::Song;
 
 use crate::ui::{accent, dim};
@@ -213,7 +213,7 @@ pub struct LanesPanel<'a>(pub &'a LanesView);
 impl Widget for LanesPanel<'_> {
     fn render(self, area: Rect, buf: &mut Buffer) {
         let view = self.0;
-        Clear.render(area, buf);
+        crate::theme::Clear.render(area, buf);
         let block = Block::bordered()
             .border_style(Style::new().fg(accent()))
             .title(format!(" lanes · {} ", view.track));

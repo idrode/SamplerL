@@ -137,6 +137,10 @@ impl DevicesWindow {
     }
 
     pub fn draw(&self, frame: &mut Frame) {
+        crate::ui::themed(frame, |frame| self.draw_inner(frame));
+    }
+
+    fn draw_inner(&self, frame: &mut Frame) {
         let [panel, status] =
             Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(frame.area());
         let title = if self.title.is_empty() {

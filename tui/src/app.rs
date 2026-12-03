@@ -368,8 +368,6 @@ pub struct App {
     /// `[colores.sintaxis]`), con cuántos colores y si `NO_COLOR` la
     /// apaga: para volver a resolverla al cambiar de paleta en la sesión.
     syntax_config: crate::syntax::SyntaxConfig,
-    syntax_depth: crate::syntax::Depth,
-    syntax_off: bool,
     /// El scope y el espectro del master, pedidos (Alt-M, el menú Ver o su
     /// foco): apagados por defecto, sin coste.
     master_viz: bool,
@@ -645,8 +643,6 @@ impl App {
             master_spectrum: Vec::new(),
             spectrum_look: Default::default(),
             syntax_config: Default::default(),
-            syntax_depth: Default::default(),
-            syntax_off: false,
             master_viz: false,
             ui_viz_batches: 0,
             viz_hz: crate::config::DEFAULT_VIZ_HZ,
@@ -831,8 +827,6 @@ impl App {
         crate::theme::set_low_power(self.low_power);
         crate::theme::set_wave(config.interface.wave);
         self.syntax_config = config.syntax.clone();
-        self.syntax_depth = config.syntax_depth;
-        self.syntax_off = config.syntax_off;
         self.bar_marks = config.interface.ruler_marks;
         self.bar_subcell = config.interface.ruler_subcell;
         self.viz_cache.replace(None);
@@ -5877,25 +5871,30 @@ pub(crate) fn section_global(status: engine::Status) -> u64 {
 }
 
 impl App {
-    /// La paleta del editor siguiente a la que hay (en el orden de
-    /// `[editor] paleta`), en esta sesión: vuelve a resolver la sintaxis
-    /// con la misma profundidad, `fondo` y colores sueltos, y la pone en el
-    /// tema del hilo (sin reiniciar; el texto no se vuelve a leer).
+    /// La paleta del editor siguiente a la que hay (la del tema y luego
+    /// las de `[editor] paleta`, en su orden), en esta sesión: vuelve a
+    /// resolver el tema con la misma profundidad, `fondo` y colores sueltos
+    /// (sin reiniciar; el texto no se vuelve a leer).
     pub(crate) fn next_editor_palette(&mut self) {
-        use crate::syntax::{PALETTES, SyntaxTheme};
-        let at = PALETTES
-            .iter()
-            .position(|p| p.name == self.syntax_config.palette.name)
-            .unwrap_or(0);
-        self.syntax_config.palette = &PALETTES[(at + 1) % PALETTES.len()];
-        let mut theme = crate::theme::get();
-        theme.syntax = if self.syntax_off {
-            SyntaxTheme::off()
+        use crate::syntax::PALETTES;
+        let mut syntax = crate::theme::settings().syntax;
+        if syntax.follow_theme {
+            syntax.follow_theme = false;
+            syntax.palette = &PALETTES[0];
         } else {
-            SyntaxTheme::build(&self.syntax_config, self.syntax_depth)
+            match PALETTES.iter().position(|p| p.name == syntax.palette.name) {
+                Some(at) if at + 1 < PALETTES.len() => syntax.palette = &PALETTES[at + 1],
+                _ => syntax.follow_theme = true,
+            }
+        }
+        self.syntax_config = syntax.clone();
+        crate::theme::update(|s| s.syntax = syntax);
+        let theme = crate::theme::get();
+        let name = if self.syntax_config.follow_theme {
+            format!("la del tema ({})", theme.name)
+        } else {
+            self.syntax_config.palette.name.to_string()
         };
-        crate::theme::set(theme);
-        let name = self.syntax_config.palette.name;
         self.message = match self.syntax_config.warning() {
             Some(warning) => format!("paleta del editor: {name} · ⚠ {warning}"),
             None if !theme.syntax.on => {
