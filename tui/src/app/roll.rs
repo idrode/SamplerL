@@ -91,6 +91,8 @@ pub struct RollLink {
     sent: Option<RollView>,
     child: Option<Child>,
     command: String,
+    /// El tema, si la ventana lo entiende.
+    theme: link::ThemeSync,
 }
 
 /// Teclas que el piano roll deja pasar a la aplicación.
@@ -900,6 +902,7 @@ impl App {
                         sent: None,
                         child: None,
                         command: String::new(),
+                        theme: link::ThemeSync::default(),
                     })
                 }
                 Err(e) => {
@@ -1042,6 +1045,7 @@ impl App {
         };
         if fresh {
             link.sent = None;
+            link.theme = link::ThemeSync::default();
             if let Some(conn) = link.server.client() {
                 let _ = conn.send(&ToRoll::Welcome {
                     version: link::VERSION,
@@ -1080,7 +1084,7 @@ impl App {
         };
         for message in messages {
             match message {
-                FromRoll::Hello { version } if version != link::VERSION => {
+                FromRoll::Hello { version, .. } if version != link::VERSION => {
                     if let Some(link) = &mut self.roll.link {
                         if let Some(conn) = link.server.client() {
                             let _ = conn.send(&ToRoll::Bye(format!(
@@ -1093,7 +1097,11 @@ impl App {
                     self.message = "un piano roll de otra versión: rechazado".into();
                     return;
                 }
-                FromRoll::Hello { .. } => {}
+                FromRoll::Hello { theme, .. } => {
+                    if let Some(link) = &mut self.roll.link {
+                        link.theme.hello(theme);
+                    }
+                }
                 FromRoll::Size { width, height } => {
                     self.roll.area = Some(Rect::new(0, 0, width, height));
                 }
@@ -1134,6 +1142,13 @@ impl App {
 
     /// Manda la vista a la ventana del piano roll, si ha cambiado.
     fn push_roll_view(&mut self) {
+        if let Some(link) = &mut self.roll.link
+            && let Some(name) = link.theme.due()
+            && let Some(conn) = link.server.client()
+            && conn.send(&ToRoll::Theme(name)).is_err()
+        {
+            link.server.drop_client();
+        }
         if !self.roll_outside() {
             return;
         }

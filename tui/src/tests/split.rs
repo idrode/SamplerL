@@ -507,7 +507,11 @@ fn a_second_editor_replaces_the_first_and_other_versions_are_refused() {
     // Un extremo con otro protocolo recibe adiós.
     let socket = link::socket_path(&socket_dir(&path), &path);
     let mut raw = Conn::new(UnixStream::connect(&socket).unwrap()).unwrap();
-    raw.send(&ToMain::Hello { version: 999 }).unwrap();
+    raw.send(&ToMain::Hello {
+        version: 999,
+        theme: true,
+    })
+    .unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     let bye = loop {
         main.tick();
@@ -753,4 +757,113 @@ fn the_editor_window_has_the_menus_and_a_header_with_the_main_state() {
         offline::render(&mut engine, STEP, 2);
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// Lee del extremo crudo hasta que llega lo que pide `what` (o se acaba el
+/// tiempo: devuelve todo lo que llegó).
+fn read_raw(main: &mut App, raw: &mut Conn, wait: Duration) -> Vec<ToEditor> {
+    let deadline = Instant::now() + wait;
+    let mut got = Vec::new();
+    while Instant::now() < deadline {
+        main.tick();
+        got.extend(raw.receive::<ToEditor>().unwrap_or_default());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    got
+}
+
+#[test]
+fn the_theme_reaches_only_an_editor_that_understands_it() {
+    use crate::theme;
+    let path = fixture("split_theme", Some(SONG));
+    let (mut main, _engine) = main_window(&path, None);
+    theme::switch("darkvoid").unwrap();
+    let socket = link::socket_path(&socket_dir(&path), &path);
+    let themes = |got: &[ToEditor]| {
+        got.iter()
+            .filter_map(|m| match m {
+                ToEditor::Theme(name) => Some(name.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    // Un editor que lo anuncia: el tema de ahora al conectarse y luego cada
+    // cambio, una vez.
+    let mut raw = Conn::new(UnixStream::connect(&socket).unwrap()).unwrap();
+    raw.send(&ToMain::Hello {
+        version: link::VERSION,
+        theme: true,
+    })
+    .unwrap();
+    let got = read_raw(&mut main, &mut raw, Duration::from_millis(300));
+    assert_eq!(themes(&got), ["darkvoid"]);
+    theme::switch("catppuccin-frappe").unwrap();
+    let got = read_raw(&mut main, &mut raw, Duration::from_millis(200));
+    assert_eq!(themes(&got), ["catppuccin-frappe"]);
+    drop(raw);
+    // Uno de antes (sin `tema` en su saludo) nunca lo recibe.
+    let mut old = Conn::new(UnixStream::connect(&socket).unwrap()).unwrap();
+    old.send_line("hola\t9\n").unwrap();
+    let _ = read_raw(&mut main, &mut old, Duration::from_millis(200));
+    theme::switch("sampler").unwrap();
+    let got = read_raw(&mut main, &mut old, Duration::from_millis(200));
+    assert!(themes(&got).is_empty(), "{got:?}");
+    assert!(link_line(&main).contains("editor en su ventana"));
+    theme::switch("sampler").unwrap();
+}
+
+#[test]
+fn the_editor_window_takes_the_theme_or_keeps_its_own() {
+    use crate::theme;
+    let path = fixture("split_theme_window", Some(SONG));
+    let socket = link::socket_path(&socket_dir(&path), &path);
+    let mut server = Server::bind(&socket).unwrap();
+    theme::switch("sampler").unwrap();
+    let (mut editor, _idle) = editor_window(&path);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !server.accept().0 {
+        assert!(Instant::now() < deadline);
+        editor.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Su saludo dice que lo entiende.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let hello = loop {
+        editor.tick();
+        let got = server.client().unwrap().receive::<ToMain>().unwrap();
+        if let Some(h) = got.into_iter().find(|m| matches!(m, ToMain::Hello { .. })) {
+            break h;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(
+        hello,
+        ToMain::Hello {
+            version: link::VERSION,
+            theme: true
+        }
+    );
+    let conn = server.client().unwrap();
+    conn.send(&ToEditor::Theme("catppuccin-latte".into()))
+        .unwrap();
+    for _ in 0..20 {
+        editor.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(theme::name(), "catppuccin-latte");
+    // Uno que no conoce (de una principal más nueva): sigue con el suyo.
+    let conn = server.client().unwrap();
+    conn.send(&ToEditor::Theme("inventado".into())).unwrap();
+    for _ in 0..20 {
+        editor.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(theme::name(), "catppuccin-latte");
+    assert!(
+        editor.view().message.contains("sigue catppuccin-latte"),
+        "{}",
+        editor.view().message
+    );
+    theme::switch("sampler").unwrap();
 }

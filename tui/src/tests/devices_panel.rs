@@ -313,7 +313,11 @@ fn a_panel_of_another_version_is_turned_away() {
     let (mut main, _audio, socket) = main_with_panel("panel_version");
     let stream = std::os::unix::net::UnixStream::connect(&socket).unwrap();
     let mut conn = Conn::new(stream).unwrap();
-    conn.send(&FromDevices::Hello { version: 3 }).unwrap();
+    conn.send(&FromDevices::Hello {
+        version: 3,
+        theme: true,
+    })
+    .unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut got = Vec::new();
     while !got.iter().any(|m| matches!(m, ToDevices::Bye(_))) {

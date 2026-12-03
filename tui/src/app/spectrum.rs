@@ -47,6 +47,8 @@ struct SpectrumLink {
     /// anterior.
     sent: u64,
     skipped: u64,
+    /// El tema, si la ventana lo entiende.
+    theme: link::ThemeSync,
 }
 
 impl SpectrumLink {
@@ -64,6 +66,7 @@ impl SpectrumLink {
             settled: false,
             sent: 0,
             skipped: 0,
+            theme: link::ThemeSync::default(),
         }
     }
 }
@@ -229,7 +232,13 @@ impl App {
             return;
         };
         link.child = None;
-        for FromSpectrum::Hello { version } in messages {
+        if let Some(name) = link.theme.due()
+            && let Some(conn) = link.server.client()
+            && conn.send(&ToSpectrum::Theme(name)).is_err()
+        {
+            link.server.drop_client();
+        }
+        for FromSpectrum::Hello { version, theme } in messages {
             let Some(conn) = link.server.client() else {
                 break;
             };
@@ -252,6 +261,7 @@ impl App {
                 .is_ok()
             {
                 link.ready = true;
+                link.theme.hello(theme);
                 link.left.clear();
                 link.right.clear();
                 link.pending = 0;

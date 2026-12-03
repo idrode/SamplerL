@@ -38,6 +38,7 @@ impl RollWindow {
     pub fn new(socket: &Path) -> RollWindow {
         let hello = FromRoll::Hello {
             version: link::VERSION,
+            theme: true,
         };
         let mut window = RollWindow {
             client: Client::with_hello(socket, hello.encode()),
@@ -89,6 +90,11 @@ impl RollWindow {
                     self.status = format!("✗ {reason}");
                 }
                 ToRoll::GiveBack => self.leaving = true,
+                ToRoll::Theme(name) => {
+                    if let Some(warning) = crate::theme::from_main(&name) {
+                        self.status = warning;
+                    }
+                }
             }
         }
         // Después de leer: si la principal se ha ido, lo que mandó antes

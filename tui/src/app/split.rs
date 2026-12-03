@@ -53,6 +53,8 @@ pub struct MainLink {
     sent_sounding: Option<(u64, Vec<Highlight>)>,
     /// Las visualizaciones, como se mandaron la última vez.
     sent_viz: Option<Vec<(Option<usize>, Vec<String>)>>,
+    /// El tema, si el editor lo entiende (ver [`link::ThemeSync`]).
+    theme: link::ThemeSync,
     /// Comando que abre una terminal (`[editor] terminal`), el binario
     /// propio y lo que abre el editor (script o proyecto).
     terminal: Option<Vec<String>>,
@@ -265,6 +267,7 @@ impl App {
             sent_live: None,
             sent_sounding: None,
             sent_viz: None,
+            theme: link::ThemeSync::default(),
             terminal,
             exe,
             child: None,
@@ -612,6 +615,7 @@ impl App {
             main.sent_labels = None;
             main.sent_sounding = None;
             main.sent_viz = None;
+            main.theme = link::ThemeSync::default();
             let pending = main.pending.take();
             if let Some(conn) = main.server.client() {
                 let _ = conn.send(&welcome);
@@ -642,7 +646,7 @@ impl App {
         let mut loaded = false;
         for message in messages {
             match message {
-                ToMain::Hello { version } if version != link::VERSION => {
+                ToMain::Hello { version, .. } if version != link::VERSION => {
                     if let Some(Link::Main(main)) = &mut self.link {
                         if let Some(conn) = main.server.client() {
                             let _ = conn.send(&ToEditor::Bye(format!(
@@ -655,7 +659,11 @@ impl App {
                     self.message = "un editor de otra versión: rechazado".into();
                     return;
                 }
-                ToMain::Hello { .. } => {}
+                ToMain::Hello { theme, .. } => {
+                    if let Some(Link::Main(main)) = &mut self.link {
+                        main.theme.hello(theme);
+                    }
+                }
                 ToMain::Text { rev, text } => self.take_editor_text(rev, text),
                 ToMain::Load { rev, text } => {
                     // Si acaba un gesto del editor, su parte en vivo se
@@ -735,6 +743,9 @@ impl App {
             return;
         };
         let mut out = Vec::new();
+        if let Some(name) = main.theme.due() {
+            out.push(ToEditor::Theme(name));
+        }
         if main.sent_error.as_ref() != Some(&error) {
             out.push(ToEditor::Error(error.clone()));
             main.sent_error = Some(error);
@@ -950,6 +961,12 @@ impl App {
                 }
             }
             ToEditor::Labels(labels) => editor.labels = labels,
+            ToEditor::Theme(name) => {
+                if let Some(warning) = crate::theme::from_main(&name) {
+                    self.message = warning;
+                }
+                self.syntax_config = crate::theme::settings().syntax;
+            }
             ToEditor::Bye(reason) => {
                 editor.client.disconnect();
                 editor.client.stopped = true;

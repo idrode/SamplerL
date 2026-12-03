@@ -497,3 +497,205 @@ fn catppuccin_themes_keep_the_editor_palettes_and_their_hex() {
         assert_eq!(old.theme.syntax, new.theme.syntax, "{name}");
     }
 }
+
+/// Lo que llega por un extremo crudo durante `wait`, atendiendo a la
+/// principal.
+fn read_for<M: crate::link::Message>(
+    main: &mut crate::app::App,
+    conn: &mut crate::link::Conn,
+    wait: std::time::Duration,
+) -> Vec<M> {
+    let deadline = std::time::Instant::now() + wait;
+    let mut got = Vec::new();
+    while std::time::Instant::now() < deadline {
+        main.tick();
+        got.extend(conn.receive::<M>().unwrap_or_default());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    got
+}
+
+/// Un extremo crudo en `socket` que saluda con `hello` (ya escrito).
+fn raw(socket: &std::path::Path, hello: &str) -> crate::link::Conn {
+    let stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
+    let mut conn = crate::link::Conn::new(stream).unwrap();
+    conn.send_line(hello).unwrap();
+    conn
+}
+
+#[test]
+fn the_main_sends_the_theme_only_to_windows_that_announce_it() {
+    use super::split::socket_dir;
+    use crate::link::{self, ToDevices, ToRoll, ToSpectrum};
+    use std::time::Duration;
+    let wait = Duration::from_millis(250);
+    let new = format!("hola\t{}\ttema\n", link::VERSION);
+    let old = format!("hola\t{}\n", link::VERSION);
+
+    // Dispositivos.
+    let (mut app, _audio, _midi) = super::devices::with_devices("themes_devices");
+    let path = app.script_path().to_path_buf();
+    app.set_socket_dir(socket_dir(&path));
+    app.set_terminals(None, Some(vec!["true".into()]));
+    app.run_action(Action::DevicesWindow);
+    theme::switch("darkvoid").unwrap();
+    let socket = link::devices_socket_path(&socket_dir(&path), &path);
+    let names = |got: Vec<ToDevices>| {
+        got.into_iter()
+            .filter_map(|m| match m {
+                ToDevices::Theme(n) => Some(n),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut conn = raw(&socket, &new);
+    assert_eq!(names(read_for(&mut app, &mut conn, wait)), ["darkvoid"]);
+    theme::switch("catppuccin-latte").unwrap();
+    assert_eq!(
+        names(read_for(&mut app, &mut conn, wait)),
+        ["catppuccin-latte"]
+    );
+    drop(conn);
+    let _ = read_for::<ToDevices>(&mut app, &mut raw(&socket, "x\n"), wait);
+    let mut conn = raw(&socket, &old);
+    let _ = read_for::<ToDevices>(&mut app, &mut conn, wait);
+    theme::switch("sampler").unwrap();
+    assert!(names(read_for(&mut app, &mut conn, wait)).is_empty());
+
+    // Piano roll.
+    let (path, mut app, _engine) = open("themes_roll", Some(SONG));
+    app.set_socket_dir(socket_dir(&path));
+    app.set_roll_terminal(Some(vec!["true".into()]));
+    app.run_action(Action::RollWindow);
+    let socket = link::roll_socket_path(&socket_dir(&path), &path);
+    let names = |got: Vec<ToRoll>| {
+        got.into_iter()
+            .filter_map(|m| match m {
+                ToRoll::Theme(n) => Some(n),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut conn = raw(&socket, &new);
+    assert_eq!(names(read_for(&mut app, &mut conn, wait)), ["sampler"]);
+    theme::switch("darkvoid").unwrap();
+    assert_eq!(names(read_for(&mut app, &mut conn, wait)), ["darkvoid"]);
+
+    // Espectro.
+    let (path, mut app, _engine) = open("themes_spectrum", Some(SONG));
+    app.set_socket_dir(socket_dir(&path));
+    app.set_terminals(Some(vec!["true".into()]), None);
+    app.run_action(Action::SpectrumWindow);
+    let socket = link::spectrum_socket_path(&socket_dir(&path), &path);
+    let names = |got: Vec<ToSpectrum>| {
+        got.into_iter()
+            .filter_map(|m| match m {
+                ToSpectrum::Theme(n) => Some(n),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut conn = raw(&socket, &new);
+    assert_eq!(names(read_for(&mut app, &mut conn, wait)), ["darkvoid"]);
+    theme::switch("catppuccin-frappe").unwrap();
+    assert_eq!(
+        names(read_for(&mut app, &mut conn, wait)),
+        ["catppuccin-frappe"]
+    );
+    reset();
+}
+
+#[test]
+fn each_window_takes_the_theme_or_keeps_its_own() {
+    use crate::devices_window::DevicesWindow;
+    use crate::link::{Server, ToDevices, ToRoll, ToSpectrum};
+    use crate::roll_window::RollWindow;
+    use crate::spectrum_window::SpectrumWindow;
+    use std::time::{Duration, Instant};
+    let dir = fixture("themes_windows", Some(SONG));
+    let dir = dir.parent().unwrap().to_path_buf();
+    // Acepta la ventana y le manda `message`; la ventana atiende con `tick`.
+    fn serve<M: crate::link::Message>(server: &mut Server, messages: &[M], mut tick: impl FnMut()) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !server.connected() {
+            assert!(Instant::now() < deadline);
+            server.accept();
+            tick();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        for m in messages {
+            server.client().unwrap().send(m).unwrap();
+            for _ in 0..10 {
+                tick();
+                std::thread::sleep(Duration::from_millis(3));
+            }
+        }
+    }
+    let screen = |draw: &mut dyn FnMut(&mut ratatui::Frame)| {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 12)).unwrap();
+        terminal.draw(|f| draw(f)).unwrap();
+        terminal.backend().buffer().clone()
+    };
+    let bg = |b: &Buffer| b[(0, 0)].bg;
+
+    // Dispositivos.
+    install("sampler", "");
+    let socket = dir.join("d.sock");
+    let mut server = Server::bind(&socket).unwrap();
+    let mut window = DevicesWindow::new(&socket);
+    serve(
+        &mut server,
+        &[
+            ToDevices::Theme("catppuccin-latte".into()),
+            ToDevices::Theme("inventado".into()),
+        ],
+        || window.tick(),
+    );
+    assert_eq!(theme::name(), "catppuccin-latte");
+    let b = screen(&mut |f| window.draw(f));
+    assert_eq!(bg(&b), Color::Rgb(0xef, 0xf1, 0xf5));
+    assert!(text(&b).contains("sigue catppuccin-latte"), "{}", text(&b));
+
+    // Piano roll.
+    install("sampler", "");
+    let socket = dir.join("r.sock");
+    let mut server = Server::bind(&socket).unwrap();
+    let mut window = RollWindow::new(&socket);
+    serve(
+        &mut server,
+        &[
+            ToRoll::Theme("darkvoid".into()),
+            ToRoll::Theme("inventado".into()),
+        ],
+        || window.tick(),
+    );
+    assert_eq!(theme::name(), "darkvoid");
+    let b = screen(&mut |f| window.draw(f));
+    assert_eq!(bg(&b), Color::Rgb(0x1c, 0x1c, 0x1c));
+    assert!(text(&b).contains("sigue darkvoid"), "{}", text(&b));
+
+    // Espectro.
+    install("sampler", "");
+    let socket = dir.join("s.sock");
+    let mut server = Server::bind(&socket).unwrap();
+    let mut window = SpectrumWindow::new(
+        &socket,
+        &dir.join("song.lua"),
+        crate::viz::stereo::Mode::Field,
+        None,
+    );
+    serve(
+        &mut server,
+        &[
+            ToSpectrum::Theme("catppuccin-frappe".into()),
+            ToSpectrum::Theme("inventado".into()),
+        ],
+        || window.tick(),
+    );
+    assert_eq!(theme::name(), "catppuccin-frappe");
+    let b = screen(&mut |f| window.draw(f));
+    assert_eq!(bg(&b), Color::Rgb(0x30, 0x34, 0x46));
+    assert!(text(&b).contains("sigue catppuccin-frappe"), "{}", text(&b));
+    reset();
+}

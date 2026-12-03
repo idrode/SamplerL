@@ -45,8 +45,9 @@ pub const RETRY: Duration = Duration::from_secs(1);
 /// Del editor a la principal.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ToMain {
-    /// Saludo con la versión del protocolo.
-    Hello { version: u32 },
+    /// El saludo: la versión del protocolo y si entiende el mensaje `tema`
+    /// (ver [`THEME_CAPABILITY`]).
+    Hello { version: u32, theme: bool },
     /// El texto del editor (sin cargar), con su revisión.
     Text { rev: u64, text: String },
     /// Cargar este texto: entra al compás siguiente.
@@ -160,6 +161,8 @@ pub enum ToEditor {
     /// Cuándo se oye el gesto de ajustar un número en curso (desde la
     /// versión 9).
     Live(String),
+    /// El tema cambió: su nombre (solo a quien anunció `tema` al saludar).
+    Theme(String),
 }
 
 /// Estado de la reproducción que ve el editor.
@@ -187,6 +190,7 @@ pub struct RemoteState {
 pub enum FromDevices {
     Hello {
         version: u32,
+        theme: bool,
     },
     /// Volver a leer las listas.
     Refresh,
@@ -208,6 +212,8 @@ pub enum ToDevices {
     Bye(String),
     /// La principal vuelve a meter el panel: la ventana se cierra.
     GiveBack,
+    /// El tema cambió: su nombre (solo si el panel anunció `tema`).
+    Theme(String),
 }
 
 /// Del piano roll (en su ventana) a la principal.
@@ -215,6 +221,7 @@ pub enum ToDevices {
 pub enum FromRoll {
     Hello {
         version: u32,
+        theme: bool,
     },
     /// El tamaño del panel (para el ratón y para desplazar).
     Size {
@@ -243,13 +250,15 @@ pub enum ToRoll {
     Bye(String),
     /// La principal vuelve a meter el piano roll: la ventana se cierra.
     GiveBack,
+    /// El tema cambió: su nombre (solo si la ventana anunció `tema`).
+    Theme(String),
 }
 
 /// De la ventana del espectro estéreo a la principal: solo el saludo (la
 /// ventana dibuja lo que le llega; el modo es suyo).
 #[derive(Debug, Clone, PartialEq)]
 pub enum FromSpectrum {
-    Hello { version: u32 },
+    Hello { version: u32, theme: bool },
 }
 
 /// De la principal a la ventana del espectro estéreo.
@@ -268,6 +277,8 @@ pub enum ToSpectrum {
     Bye(String),
     /// La principal cierra la ventana: se va sin error.
     GiveBack,
+    /// El tema cambió: su nombre (solo si la ventana anunció `tema`).
+    Theme(String),
 }
 
 /// Una tecla como texto: `nombre,ctrl,alt,shift` (`c:x` un carácter).
@@ -392,6 +403,50 @@ fn unescape(field: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// Lo que anuncia en su saludo una ventana que entiende el mensaje `tema`
+/// (el nombre del tema, cuando cambia en la principal). Es un campo más del
+/// saludo: un binario de antes lo ignora (lee solo la versión) y la
+/// principal solo manda `tema` a quien lo anunció, así que una ventana o
+/// una principal de antes se siguen entendiendo sin cambiar la versión.
+pub const THEME_CAPABILITY: &str = "tema";
+
+/// El tema que hay que mandar a una ventana: solo si anunció
+/// [`THEME_CAPABILITY`] al saludar, al conectarse y cada vez que cambie.
+#[derive(Debug, Default)]
+pub struct ThemeSync {
+    wanted: bool,
+    sent: Option<&'static str>,
+}
+
+impl ThemeSync {
+    /// Una ventana nueva saludó (anunciando `tema` o no).
+    pub fn hello(&mut self, capable: bool) {
+        *self = ThemeSync {
+            wanted: capable,
+            sent: None,
+        };
+    }
+
+    /// El nombre que toca mandar ahora, si hay que mandarlo.
+    pub fn due(&mut self) -> Option<String> {
+        let name = crate::theme::name();
+        if !self.wanted || self.sent == Some(name) {
+            return None;
+        }
+        self.sent = Some(name);
+        Some(name.into())
+    }
+}
+
+/// El saludo de una ventana.
+fn hello(version: u32, theme: bool) -> String {
+    if theme {
+        line("hola", &[&version.to_string(), THEME_CAPABILITY])
+    } else {
+        line("hola", &[&version.to_string()])
+    }
+}
+
 /// Une el verbo y los campos en una línea (con su salto).
 fn line(verb: &str, fields: &[&str]) -> String {
     let mut out = String::from(verb);
@@ -437,7 +492,7 @@ pub trait Message: Sized {
 impl Message for ToMain {
     fn encode(&self) -> String {
         match self {
-            ToMain::Hello { version } => line("hola", &[&version.to_string()]),
+            ToMain::Hello { version, theme } => hello(*version, *theme),
             ToMain::Text { rev, text } => line("texto", &[&rev.to_string(), text]),
             ToMain::Load { rev, text } => line("cargar", &[&rev.to_string(), text]),
             ToMain::Action(name) => line("accion", &[name]),
@@ -456,6 +511,7 @@ impl Message for ToMain {
         Ok(match v {
             "hola" => ToMain::Hello {
                 version: number(field(&f, 0, v)?, v)?,
+                theme: f.get(1).is_some_and(|c| c == THEME_CAPABILITY),
             },
             "texto" => ToMain::Text {
                 rev: number(field(&f, 0, v)?, v)?,
@@ -525,6 +581,7 @@ impl Message for ToEditor {
             ToEditor::Bye(reason) => line("adios", &[reason]),
             ToEditor::History(handover) => fields_line("historial", &handover.fields()),
             ToEditor::GiveBack => line("devuelve", &[]),
+            ToEditor::Theme(name) => line("tema", &[name]),
             ToEditor::Viz(frames) => {
                 // Cada una: su fila (o vacío) y sus filas, unidas por un
                 // separador de unidad (no sale en el dibujo).
@@ -603,6 +660,7 @@ impl Message for ToEditor {
             "adios" => ToEditor::Bye(field(&f, 0, v)?.into()),
             "historial" => ToEditor::History(Handover::from_fields(&f, v)?),
             "devuelve" => ToEditor::GiveBack,
+            "tema" => ToEditor::Theme(field(&f, 0, v)?.into()),
             "visual" => ToEditor::Viz(
                 f.iter()
                     .map(|frame| {
@@ -649,7 +707,7 @@ impl Message for ToEditor {
 impl Message for FromDevices {
     fn encode(&self) -> String {
         match self {
-            FromDevices::Hello { version } => line("hola", &[&version.to_string()]),
+            FromDevices::Hello { version, theme } => hello(*version, *theme),
             FromDevices::Refresh => line("refrescar", &[]),
             FromDevices::Choose { kind, name } => line("elegir", &[kind.key(), name]),
         }
@@ -661,6 +719,7 @@ impl Message for FromDevices {
         Ok(match v {
             "hola" => FromDevices::Hello {
                 version: number(field(&f, 0, v)?, v)?,
+                theme: f.get(1).is_some_and(|c| c == THEME_CAPABILITY),
             },
             "refrescar" => FromDevices::Refresh,
             "elegir" => {
@@ -710,6 +769,7 @@ impl Message for ToDevices {
             }
             ToDevices::Bye(reason) => line("adios", &[reason]),
             ToDevices::GiveBack => line("devuelve", &[]),
+            ToDevices::Theme(name) => line("tema", &[name]),
         }
     }
 
@@ -759,6 +819,7 @@ impl Message for ToDevices {
             }
             "adios" => ToDevices::Bye(field(&f, 0, v)?.into()),
             "devuelve" => ToDevices::GiveBack,
+            "tema" => ToDevices::Theme(field(&f, 0, v)?.into()),
             other => return Err(format!("mensaje desconocido «{other}»")),
         })
     }
@@ -767,7 +828,7 @@ impl Message for ToDevices {
 impl Message for FromRoll {
     fn encode(&self) -> String {
         match self {
-            FromRoll::Hello { version } => line("hola", &[&version.to_string()]),
+            FromRoll::Hello { version, theme } => hello(*version, *theme),
             FromRoll::Size { width, height } => {
                 line("tamano", &[&width.to_string(), &height.to_string()])
             }
@@ -792,6 +853,7 @@ impl Message for FromRoll {
         Ok(match v {
             "hola" => FromRoll::Hello {
                 version: number(field(&f, 0, v)?, v)?,
+                theme: f.get(1).is_some_and(|c| c == THEME_CAPABILITY),
             },
             "tamano" => FromRoll::Size {
                 width: number(field(&f, 0, v)?, v)?,
@@ -868,6 +930,7 @@ impl Message for ToRoll {
             }
             ToRoll::Bye(reason) => line("adios", &[reason]),
             ToRoll::GiveBack => line("devuelve", &[]),
+            ToRoll::Theme(name) => line("tema", &[name]),
         }
     }
 
@@ -952,6 +1015,7 @@ impl Message for ToRoll {
             }
             "adios" => ToRoll::Bye(field(&f, 0, v)?.into()),
             "devuelve" => ToRoll::GiveBack,
+            "tema" => ToRoll::Theme(field(&f, 0, v)?.into()),
             other => return Err(format!("mensaje desconocido «{other}»")),
         })
     }
@@ -960,7 +1024,7 @@ impl Message for ToRoll {
 impl Message for FromSpectrum {
     fn encode(&self) -> String {
         match self {
-            FromSpectrum::Hello { version } => line("hola", &[&version.to_string()]),
+            FromSpectrum::Hello { version, theme } => hello(*version, *theme),
         }
     }
 
@@ -970,6 +1034,7 @@ impl Message for FromSpectrum {
         Ok(match v {
             "hola" => FromSpectrum::Hello {
                 version: number(field(&f, 0, v)?, v)?,
+                theme: f.get(1).is_some_and(|c| c == THEME_CAPABILITY),
             },
             other => return Err(format!("mensaje desconocido «{other}»")),
         })
@@ -1003,6 +1068,7 @@ impl Message for ToSpectrum {
             ),
             ToSpectrum::Bye(reason) => line("adios", &[reason]),
             ToSpectrum::GiveBack => line("devuelve", &[]),
+            ToSpectrum::Theme(name) => line("tema", &[name]),
         }
     }
 
@@ -1031,6 +1097,7 @@ impl Message for ToSpectrum {
             }
             "adios" => ToSpectrum::Bye(field(&f, 0, v)?.into()),
             "devuelve" => ToSpectrum::GiveBack,
+            "tema" => ToSpectrum::Theme(field(&f, 0, v)?.into()),
             other => return Err(format!("mensaje desconocido «{other}»")),
         })
     }
@@ -1064,7 +1131,7 @@ impl Conn {
     }
 
     /// Lo mismo con un mensaje ya escrito.
-    fn send_line(&mut self, line: &str) -> io::Result<()> {
+    pub(crate) fn send_line(&mut self, line: &str) -> io::Result<()> {
         self.output.extend_from_slice(line.as_bytes());
         self.flush()
     }
@@ -1458,7 +1525,14 @@ pub struct Client {
 impl Client {
     /// El lado de un editor.
     pub fn new(path: &Path) -> Client {
-        Client::with_hello(path, ToMain::Hello { version: VERSION }.encode())
+        Client::with_hello(
+            path,
+            ToMain::Hello {
+                version: VERSION,
+                theme: true,
+            }
+            .encode(),
+        )
     }
 
     /// Un cliente que saluda con `hello` (un mensaje ya escrito).
@@ -1521,7 +1595,10 @@ mod tests {
     #[test]
     fn every_message_survives_the_wire() {
         let text = "track(\"a\")\n\t:steps(\"1 . \\\\ 2\")\r\n-- ñ ✓\n".to_string();
-        roundtrip(ToMain::Hello { version: VERSION });
+        roundtrip(ToMain::Hello {
+            version: VERSION,
+            theme: true,
+        });
         roundtrip(ToEditor::Viz(vec![
             (
                 Some(4),
@@ -1615,7 +1692,10 @@ mod tests {
 
     #[test]
     fn the_devices_messages_survive_the_wire() {
-        roundtrip(FromDevices::Hello { version: VERSION });
+        roundtrip(FromDevices::Hello {
+            version: VERSION,
+            theme: true,
+        });
         roundtrip(FromDevices::Refresh);
         roundtrip(FromDevices::Choose {
             kind: Kind::MidiIn,
@@ -1676,11 +1756,24 @@ mod tests {
         raw.write_all(first.as_bytes()).unwrap();
         assert!(main.receive::<ToMain>().unwrap().is_empty());
         raw.write_all(second.as_bytes()).unwrap();
-        raw.write_all(ToMain::Hello { version: 1 }.encode().as_bytes())
-            .unwrap();
+        raw.write_all(
+            ToMain::Hello {
+                version: 1,
+                theme: true,
+            }
+            .encode()
+            .as_bytes(),
+        )
+        .unwrap();
         assert_eq!(
             main.receive::<ToMain>().unwrap(),
-            [ToMain::Action("Mute".into()), ToMain::Hello { version: 1 }]
+            [
+                ToMain::Action("Mute".into()),
+                ToMain::Hello {
+                    version: 1,
+                    theme: true
+                }
+            ]
         );
         // Lo último antes de colgar llega; después, error.
         raw.write_all(ToMain::Command("bpm 120".into()).encode().as_bytes())
@@ -1772,7 +1865,10 @@ mod tests {
         let conn = server.client().unwrap();
         assert_eq!(
             conn.receive::<ToMain>().unwrap(),
-            [ToMain::Hello { version: VERSION }]
+            [ToMain::Hello {
+                version: VERSION,
+                theme: true
+            }]
         );
         conn.send(&ToEditor::Notice("hola".into())).unwrap();
         assert_eq!(
@@ -1812,7 +1908,10 @@ mod tests {
 
     #[test]
     fn the_spectrum_messages_survive_the_wire_and_bad_ones_are_refused() {
-        roundtrip(FromSpectrum::Hello { version: VERSION });
+        roundtrip(FromSpectrum::Hello {
+            version: VERSION,
+            theme: true,
+        });
         roundtrip(ToSpectrum::Welcome {
             version: VERSION,
             title: "canción.lua".into(),
@@ -1918,5 +2017,72 @@ mod tests {
         assert_ne!(s, roll_socket_path(dir, script));
         assert_ne!(s, socket_path(dir, script));
         assert!(s.to_string_lossy().ends_with("-espectro.sock"));
+    }
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::*;
+
+    #[test]
+    fn the_theme_capability_is_an_extra_field_that_old_binaries_ignore() {
+        // Un saludo de antes: sin `tema`.
+        let old = format!("hola\t{VERSION}");
+        assert_eq!(
+            ToMain::decode(&old),
+            Ok(ToMain::Hello {
+                version: VERSION,
+                theme: false
+            })
+        );
+        assert_eq!(
+            FromDevices::decode(&old),
+            Ok(FromDevices::Hello {
+                version: VERSION,
+                theme: false
+            })
+        );
+        // El de ahora lleva un campo más; un lector de antes solo miraba el
+        // primero (la versión), que sigue en su sitio.
+        let new = FromRoll::Hello {
+            version: VERSION,
+            theme: true,
+        }
+        .encode();
+        assert_eq!(new, format!("hola\t{VERSION}\ttema\n"));
+        let (verb, fields) = split(new.trim_end()).unwrap();
+        assert_eq!(
+            (verb.as_str(), fields[0].as_str()),
+            ("hola", &*VERSION.to_string())
+        );
+        assert_eq!(
+            FromSpectrum::decode(new.trim_end()),
+            Ok(FromSpectrum::Hello {
+                version: VERSION,
+                theme: true
+            })
+        );
+        // El mensaje del tema, de ida y vuelta en las cuatro ventanas.
+        let name = "catppuccin-latte".to_string();
+        let line = ToEditor::Theme(name.clone()).encode();
+        assert_eq!(
+            ToEditor::decode(line.trim_end()),
+            Ok(ToEditor::Theme(name.clone()))
+        );
+        let line = ToDevices::Theme(name.clone()).encode();
+        assert_eq!(
+            ToDevices::decode(line.trim_end()),
+            Ok(ToDevices::Theme(name.clone()))
+        );
+        let line = ToRoll::Theme(name.clone()).encode();
+        assert_eq!(
+            ToRoll::decode(line.trim_end()),
+            Ok(ToRoll::Theme(name.clone()))
+        );
+        let line = ToSpectrum::Theme(name.clone()).encode();
+        assert_eq!(
+            ToSpectrum::decode(line.trim_end()),
+            Ok(ToSpectrum::Theme(name))
+        );
     }
 }

@@ -763,7 +763,11 @@ mod window {
         drop(_roll);
         let stream = std::os::unix::net::UnixStream::connect(&socket).unwrap();
         let mut conn = Conn::new(stream).unwrap();
-        conn.send(&FromRoll::Hello { version: 5 }).unwrap();
+        conn.send(&FromRoll::Hello {
+            version: 5,
+            theme: true,
+        })
+        .unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
         let mut got = Vec::new();
         while !got.iter().any(|m| matches!(m, ToRoll::Bye(_))) {

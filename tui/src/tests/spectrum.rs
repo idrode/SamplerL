@@ -94,6 +94,7 @@ fn raw_window(path: &Path) -> Conn {
     let mut conn = Conn::new(stream).unwrap();
     conn.send(&FromSpectrum::Hello {
         version: link::VERSION,
+        theme: true,
     })
     .unwrap();
     conn
@@ -286,7 +287,11 @@ fn another_version_or_another_script_is_refused_and_bad_frames_are_dropped() {
     // nada.
     let stream = std::os::unix::net::UnixStream::connect(&socket).unwrap();
     let mut conn = Conn::new(stream).unwrap();
-    conn.send(&FromSpectrum::Hello { version: 7 }).unwrap();
+    conn.send(&FromSpectrum::Hello {
+        version: 7,
+        theme: true,
+    })
+    .unwrap();
     let mut got = Vec::new();
     let deadline = Instant::now() + Duration::from_secs(5);
     while got.is_empty() {

@@ -25,6 +25,8 @@ pub struct DevicesLink {
     child: Option<Child>,
     /// El comando con que se lanzó (para el mensaje si falla).
     command: String,
+    /// El tema, si el panel lo entiende.
+    theme: link::ThemeSync,
 }
 
 /// La línea de órdenes que abre el panel: el comando de la terminal y
@@ -232,6 +234,7 @@ impl App {
                         sent: None,
                         child: None,
                         command: String::new(),
+                        theme: link::ThemeSync::default(),
                     })
                 }
                 Err(e) => {
@@ -339,6 +342,7 @@ impl App {
         };
         if fresh {
             link.sent = None;
+            link.theme = link::ThemeSync::default();
             if let Some(conn) = link.server.client() {
                 let _ = conn.send(&ToDevices::Welcome {
                     version: link::VERSION,
@@ -383,7 +387,7 @@ impl App {
         };
         for message in messages {
             match message {
-                FromDevices::Hello { version } if version != link::VERSION => {
+                FromDevices::Hello { version, .. } if version != link::VERSION => {
                     if let Some(link) = &mut self.devices_link {
                         if let Some(conn) = link.server.client() {
                             let _ = conn.send(&ToDevices::Bye(format!(
@@ -396,7 +400,11 @@ impl App {
                     self.message = "un panel de dispositivos de otra versión: rechazado".into();
                     return;
                 }
-                FromDevices::Hello { .. } => {}
+                FromDevices::Hello { theme, .. } => {
+                    if let Some(link) = &mut self.devices_link {
+                        link.theme.hello(theme);
+                    }
+                }
                 FromDevices::Refresh => self.refresh_devices(),
                 FromDevices::Choose { kind, name } => self.choose_device(kind, &name),
             }
@@ -413,6 +421,12 @@ impl App {
         let Some(link) = &mut self.devices_link else {
             return;
         };
+        if let Some(name) = link.theme.due()
+            && let Some(conn) = link.server.client()
+            && conn.send(&ToDevices::Theme(name)).is_err()
+        {
+            link.server.drop_client();
+        }
         if link.sent.as_ref() == Some(&view) {
             return;
         }

@@ -68,6 +68,7 @@ impl SpectrumWindow {
     pub fn new(socket: &Path, script: &Path, mode: Mode, config: Option<PathBuf>) -> Self {
         let hello = FromSpectrum::Hello {
             version: link::VERSION,
+            theme: true,
         };
         let mut window = SpectrumWindow {
             client: Client::with_hello(socket, hello.encode()),
@@ -147,6 +148,12 @@ impl SpectrumWindow {
                 ToSpectrum::GiveBack => {
                     self.leaving = Some(Leaving::Done);
                     return;
+                }
+                ToSpectrum::Theme(name) => {
+                    if let Some(warning) = crate::theme::from_main(&name) {
+                        self.status = warning;
+                    }
+                    self.dirty = true;
                 }
             }
         }

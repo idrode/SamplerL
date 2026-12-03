@@ -37,6 +37,7 @@ impl DevicesWindow {
     pub fn new(socket: &Path) -> DevicesWindow {
         let hello = FromDevices::Hello {
             version: link::VERSION,
+            theme: true,
         };
         let mut window = DevicesWindow {
             client: Client::with_hello(socket, hello.encode()),
@@ -96,6 +97,11 @@ impl DevicesWindow {
                     self.status = format!("✗ {reason}");
                 }
                 ToDevices::GiveBack => self.leaving = true,
+                ToDevices::Theme(name) => {
+                    if let Some(warning) = crate::theme::from_main(&name) {
+                        self.status = warning;
+                    }
+                }
             }
         }
     }

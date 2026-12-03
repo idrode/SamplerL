@@ -538,9 +538,28 @@ pub fn switch(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// El tema que manda la principal a una ventana aparte (mensaje `tema`):
+/// la ventana lo resuelve con sus tablas y sus propias sobrescrituras. Si
+/// no lo conoce (un binario más viejo), se queda con el suyo: devuelve el
+/// aviso para su línea de estado.
+pub fn from_main(name: &str) -> Option<String> {
+    match switch(name) {
+        Ok(()) => None,
+        Err(_) => Some(format!(
+            "⚠ tema «{name}» desconocido aquí: sigue {}",
+            self::name()
+        )),
+    }
+}
+
 /// Cuántas veces ha cambiado el tema en este hilo.
 pub fn generation() -> u64 {
     GENERATION.with(Cell::get)
+}
+
+/// El nombre del tema de este hilo.
+pub fn name() -> &'static str {
+    THEME.with(|t| t.get().name)
 }
 
 pub fn get() -> Theme {
