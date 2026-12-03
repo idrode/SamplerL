@@ -737,3 +737,203 @@ fn the_mixer_meters_show_the_high_tier_and_the_visuals_their_roles() {
     );
     reset();
 }
+
+/// Las parejas de primer plano y fondo que se miden, con el mínimo: 4,5
+/// para el texto, 3 para lo tenue, los bordes, los números de línea, los
+/// medidores y las marcas.
+pub(crate) const PAIRS: &[(Role, Role, f64)] = &[
+    (Role::Fg, Role::Bg, 4.5),
+    (Role::Fg, Role::BgPanel, 4.5),
+    (Role::Fg, Role::BgPopup, 4.5),
+    (Role::Fg, Role::Selection, 4.5),
+    (Role::Fg, Role::CurrentLine, 4.5),
+    (Role::HeaderFg, Role::Header, 4.5),
+    (Role::OnAccent, Role::Accent, 4.5),
+    (Role::OnPlaying, Role::Playing, 4.5),
+    (Role::Accent, Role::Bg, 4.5),
+    (Role::Accent2, Role::Bg, 4.5),
+    (Role::Good, Role::Bg, 4.5),
+    (Role::Warning, Role::Bg, 4.5),
+    (Role::Error, Role::Bg, 4.5),
+    (Role::Info, Role::Bg, 4.5),
+    (Role::OnAccent, Role::Search, 4.5),
+    (Role::OnAccent, Role::Mute, 4.5),
+    (Role::OnAccent, Role::Solo, 4.5),
+    (Role::OnAccent, Role::MeterMid, 4.5),
+    (Role::OnAccent, Role::MeterClip, 4.5),
+    (Role::Dim, Role::Bg, 3.0),
+    (Role::Border, Role::Bg, 3.0),
+    (Role::BorderFocus, Role::Bg, 3.0),
+    (Role::LineNumber, Role::Bg, 3.0),
+    (Role::Wave, Role::Bg, 3.0),
+    (Role::Slice, Role::Bg, 3.0),
+    (Role::SlicePlaying, Role::Bg, 3.0),
+    (Role::Meter, Role::Bg, 3.0),
+    (Role::MeterHigh, Role::Bg, 3.0),
+    (Role::MeterMid, Role::Bg, 3.0),
+    (Role::MeterClip, Role::Bg, 3.0),
+    (Role::Ruler, Role::Bg, 3.0),
+    (Role::Scope, Role::Bg, 3.0),
+    (Role::SpectrumHigh, Role::Bg, 3.0),
+];
+
+/// Las parejas que no llegan a su mínimo con los hex oficiales del tema
+/// (no se cambian): cada una con un suelo justo por debajo de lo medido.
+/// La tabla, con las cifras, en `docs/TEMAS.md`.
+const CONTRAST_EXCEPTIONS: &[(&str, Role, Role, f64)] = &[
+    // El gris de los comentarios de darkvoid (#585858) para los bordes y
+    // los números de línea: 2,40:1.
+    ("darkvoid", Role::Border, Role::Bg, 2.3),
+    ("darkvoid", Role::LineNumber, Role::Bg, 2.3),
+    // sampler: negro sobre el rojo de la terminal (con la paleta xterm),
+    // como siempre.
+    ("sampler", Role::OnAccent, Role::Mute, 3.5),
+    ("sampler", Role::OnAccent, Role::MeterClip, 3.5),
+    // Latte: sus acentos son claros sobre #eff1f5 (pasa igual en su
+    // paleta del editor).
+    ("catppuccin-latte", Role::Fg, Role::Selection, 4.3),
+    ("catppuccin-latte", Role::OnAccent, Role::Accent, 4.3),
+    ("catppuccin-latte", Role::Accent, Role::Bg, 4.3),
+    ("catppuccin-latte", Role::Good, Role::Bg, 2.9),
+    ("catppuccin-latte", Role::Warning, Role::Bg, 2.3),
+    ("catppuccin-latte", Role::Info, Role::Bg, 3.3),
+    ("catppuccin-latte", Role::OnAccent, Role::Search, 2.3),
+    ("catppuccin-latte", Role::OnAccent, Role::Solo, 2.3),
+    ("catppuccin-latte", Role::OnAccent, Role::MeterMid, 2.3),
+    ("catppuccin-latte", Role::Meter, Role::Bg, 2.9),
+    ("catppuccin-latte", Role::MeterHigh, Role::Bg, 2.6),
+    ("catppuccin-latte", Role::MeterMid, Role::Bg, 2.3),
+];
+
+#[test]
+fn every_theme_reaches_its_contrast_or_documents_it() {
+    for spec in theme::themes::all() {
+        let c = theme::themes::resolve(spec, &[], crate::syntax::Depth::TrueColor);
+        for (fg, bg, min) in PAIRS {
+            let Some(ratio) = theme::contrast(c.get(*fg), c.get(*bg)) else {
+                continue;
+            };
+            let floor = CONTRAST_EXCEPTIONS
+                .iter()
+                .find(|(n, f, b, _)| *n == spec.name && f == fg && b == bg)
+                .map(|e| e.3);
+            match floor {
+                // Documentada: ni por debajo de su suelo ni ya arreglada.
+                Some(floor) => {
+                    assert!(ratio >= floor, "{} {fg:?}/{bg:?} {ratio:.2}", spec.name);
+                    assert!(ratio < *min, "{} {fg:?}/{bg:?} ya llega", spec.name);
+                }
+                None => assert!(
+                    ratio >= *min,
+                    "{} {fg:?}/{bg:?} {ratio:.2}:1 < {min}",
+                    spec.name
+                ),
+            }
+        }
+    }
+    // Ninguna pareja fuera de lo que se mide.
+    for (name, fg, bg, _) in CONTRAST_EXCEPTIONS {
+        assert!(theme::themes::find(name).is_some());
+        assert!(PAIRS.iter().any(|(f, b, _)| f == fg && b == bg));
+    }
+}
+
+#[test]
+#[ignore = "solo las cifras: cargo test -p tui medir_contraste -- --ignored --nocapture"]
+fn medir_contraste() {
+    for spec in theme::themes::all() {
+        let c = theme::themes::resolve(spec, &[], crate::syntax::Depth::TrueColor);
+        for (fg, bg, min) in PAIRS {
+            if let Some(r) = theme::contrast(c.get(*fg), c.get(*bg)) {
+                let mark = if r < *min { "  (bajo el mínimo)" } else { "" };
+                println!("{} {fg:?}/{bg:?} {r:.2}{mark}", spec.name);
+            }
+        }
+    }
+}
+
+/// Las clases de código que se ven igual en cada tema (mismo color y
+/// atributos), revisadas: o no salen juntas (Lua y la notación de los
+/// patrones son contextos distintos: un número de Lua y una nota, un
+/// operador y el `/` del legato) o son puntuación de la misma familia.
+/// Las de Catppuccin son las de sus paletas del editor, de antes. Una
+/// pareja nueva que se confunda hace fallar el test.
+const SAME_LOOK: &[(&str, &[(&str, &str)])] = &[
+    (
+        "darkvoid",
+        &[
+            ("constante", "corte"),
+            ("numero", "nota"),
+            ("operador", "legato"),
+            ("operador", "modificador"),
+            ("separador", "delimitador"),
+            ("legato", "modificador"),
+        ],
+    ),
+    ("sampler", &[]),
+    (
+        "catppuccin-latte",
+        &[
+            ("constante", "numero"),
+            ("operador", "separador"),
+            ("biblioteca", "corte"),
+            ("clave", "modificador"),
+        ],
+    ),
+    (
+        "catppuccin-frappe",
+        &[
+            ("constante", "numero"),
+            ("operador", "separador"),
+            ("biblioteca", "corte"),
+            ("clave", "modificador"),
+        ],
+    ),
+];
+
+#[test]
+fn code_classes_look_different_except_the_reviewed_pairs() {
+    use script::syntax::Class;
+    for spec in theme::themes::all() {
+        install(spec.name, "");
+        let t = theme::get();
+        let mut same = Vec::new();
+        for (i, a) in Class::ALL.iter().enumerate() {
+            for b in &Class::ALL[i + 1..] {
+                if t.syntax.style(*a) == t.syntax.style(*b) {
+                    same.push((a.key(), b.key()));
+                }
+            }
+        }
+        let reviewed = SAME_LOOK
+            .iter()
+            .find(|(n, _)| *n == spec.name)
+            .map_or(&[][..], |(_, p)| p);
+        assert_eq!(same, reviewed, "{}", spec.name);
+        // Las importantes de Lua (palabra clave, comentario, texto, número,
+        // API, error), siempre distintas; y en la notación, la nota, el
+        // corte, el silencio y el efecto del paso.
+        let lua = [
+            Class::Keyword,
+            Class::Comment,
+            Class::String,
+            Class::Number,
+            Class::Api,
+            Class::Invalid,
+        ];
+        let notation = [Class::Note, Class::Slice, Class::Rest, Class::StepFx];
+        for set in [&lua[..], &notation[..]] {
+            for (i, a) in set.iter().enumerate() {
+                for b in &set[i + 1..] {
+                    assert_ne!(
+                        t.syntax.style(*a),
+                        t.syntax.style(*b),
+                        "{}: {a:?} {b:?}",
+                        spec.name
+                    );
+                }
+            }
+        }
+    }
+    reset();
+}

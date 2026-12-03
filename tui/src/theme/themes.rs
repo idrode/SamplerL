@@ -251,7 +251,10 @@ const fn catppuccin(
             warning: c(f.yellow),
             error: c(f.red),
             info: c(info),
-            selection: c(f.surface2),
+            // `surface2` (la de la guía de estilo) deja el texto encima en
+            // 3,6:1; `surface1` lo sube (4,4 en Latte, 4,7 en Frappé) y
+            // sigue distinta de la línea actual (`surface0`).
+            selection: c(f.surface1),
             cursor: c(f.rosewater),
             tracks: [
                 c(f.pink),
