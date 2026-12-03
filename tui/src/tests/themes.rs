@@ -69,6 +69,17 @@ fn no_color_and_the_terminal_background_paint_no_background() {
     assert!(!config.theme.fill);
     // El editor sigue: sin el fondo de su paleta.
     assert_eq!(config.theme.syntax.base.bg, None);
+    // Con un tema claro, se avisa.
+    let config = Config::parse(
+        "[tema]\nnombre = \"catppuccin-latte\"\nfondo = \"terminal\"\n",
+        true,
+        "c",
+    );
+    assert!(
+        config.warnings.iter().any(|w| w.contains("[tema] fondo")),
+        "{:?}",
+        config.warnings
+    );
 }
 
 /// Las celdas de `buffer` con el fondo del tema, de cuántas hay.
@@ -450,4 +461,39 @@ fn the_editor_follows_the_theme_unless_a_palette_is_fixed() {
     let buffer = draw(&mut app, 120, 40);
     assert!(buffer.content.iter().all(|c| c.bg != Color::Reset));
     reset();
+}
+
+#[test]
+fn catppuccin_themes_keep_the_editor_palettes_and_their_hex() {
+    use crate::syntax::catppuccin::{FRAPPE, LATTE};
+    for (name, flavor, light) in [
+        ("catppuccin-latte", LATTE, true),
+        ("catppuccin-frappe", FRAPPE, false),
+    ] {
+        let spec = theme::themes::find(name).unwrap();
+        assert_eq!(spec.light, light);
+        // La paleta del editor, la de siempre (sus hex intactos).
+        assert_eq!(spec.syntax, crate::syntax::palette(name));
+        // Todo color fijado del tema es un color oficial del sabor.
+        let official: Vec<u32> = flavor.named().iter().map(|(_, c)| *c).collect();
+        let hex = |c: Color| match c {
+            Color::Rgb(r, g, b) => (r as u32) << 16 | (g as u32) << 8 | b as u32,
+            other => panic!("{name}: {other:?} no es RGB"),
+        };
+        for role in Role::ALL {
+            if let Some(c) = spec.base.get(*role) {
+                assert!(official.contains(&hex(c)), "{name} {role:?}");
+            }
+        }
+        for (role, c) in spec.roles {
+            assert!(official.contains(&hex(*c)), "{name} {role:?}");
+        }
+        for c in spec.base.tracks {
+            assert!(official.contains(&hex(c)), "{name}");
+        }
+        // Con `[editor] paleta = "catppuccin-..."` de antes, igual que antes.
+        let old = Config::parse(&format!("[editor]\npaleta = \"{name}\"\n"), true, "c");
+        let new = Config::parse(&format!("[tema]\nnombre = \"{name}\"\n"), true, "c");
+        assert_eq!(old.theme.syntax, new.theme.syntax, "{name}");
+    }
 }

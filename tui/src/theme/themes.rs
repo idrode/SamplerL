@@ -217,8 +217,175 @@ pub const DARKVOID: Spec = {
     }
 };
 
+/// Un tema de Catppuccin (<https://github.com/catppuccin/catppuccin>, MIT,
+/// © Catppuccin) con los colores oficiales de un sabor y la paleta del
+/// editor que ya tenía. La asignación, en `docs/TEMAS.md`.
+const fn catppuccin(
+    name: &'static str,
+    description: &'static str,
+    f: &crate::syntax::catppuccin::Flavor,
+    light: bool,
+    syntax: &'static Palette,
+) -> Spec {
+    const fn c(rgb: u32) -> Color {
+        Color::Rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+    }
+    // El borde y la información, en el oficial más cercano que se lea
+    // sobre `base` (en Latte, `sky` se queda en 2,5:1).
+    let (border, info) = if light {
+        (f.overlay2, f.teal)
+    } else {
+        (f.overlay1, f.sky)
+    };
+    Spec {
+        name,
+        description,
+        light,
+        base: Base {
+            bg: c(f.base),
+            fg: c(f.text),
+            border: c(border),
+            accent: c(f.blue),
+            accent2: c(f.mauve),
+            ok: c(f.green),
+            warning: c(f.yellow),
+            error: c(f.red),
+            info: c(info),
+            selection: c(f.surface2),
+            cursor: c(f.rosewater),
+            tracks: [
+                c(f.pink),
+                c(f.sky),
+                c(f.yellow),
+                c(f.green),
+                c(f.mauve),
+                c(f.peach),
+                c(f.blue),
+                c(f.red),
+            ],
+        },
+        roles: if light {
+            &CATPPUCCIN_LATTE_ROLES
+        } else {
+            &CATPPUCCIN_FRAPPE_ROLES
+        },
+        ansi: if light { LATTE_16 } else { FRAPPE_16 },
+        syntax: Some(syntax),
+    }
+}
+
+/// Los roles fijados de Latte (sobre su `base` claro).
+const CATPPUCCIN_LATTE_ROLES: [(Role, Color); 12] = {
+    use crate::syntax::catppuccin::LATTE as F;
+    const fn c(rgb: u32) -> Color {
+        Color::Rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+    }
+    [
+        (Role::BgPopup, c(F.mantle)),
+        (Role::Dim, c(F.subtext0)),
+        (Role::OnAccent, c(F.base)),
+        (Role::Header, c(F.surface0)),
+        (Role::CurrentLine, c(F.surface0)),
+        (Role::LineNumber, c(F.overlay2)),
+        (Role::Playing, c(F.surface0)),
+        (Role::OnPlaying, c(F.text)),
+        (Role::MeterHigh, c(F.peach)),
+        (Role::RollTonic, c(F.surface1)),
+        (Role::RollScale, c(F.mantle)),
+        (Role::Search, c(F.yellow)),
+    ]
+};
+
+/// Los roles fijados de Frappé (sobre su `base` oscuro).
+const CATPPUCCIN_FRAPPE_ROLES: [(Role, Color); 12] = {
+    use crate::syntax::catppuccin::FRAPPE as F;
+    const fn c(rgb: u32) -> Color {
+        Color::Rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+    }
+    [
+        (Role::BgPopup, c(F.mantle)),
+        (Role::Dim, c(F.overlay2)),
+        (Role::OnAccent, c(F.crust)),
+        (Role::Header, c(F.mantle)),
+        (Role::CurrentLine, c(F.surface0)),
+        (Role::LineNumber, c(F.overlay1)),
+        (Role::Playing, c(F.surface1)),
+        (Role::OnPlaying, c(F.text)),
+        (Role::MeterHigh, c(F.peach)),
+        (Role::RollTonic, c(F.surface1)),
+        (Role::RollScale, c(F.surface0)),
+        (Role::Search, c(F.yellow)),
+    ]
+};
+
+/// Equivalentes de 16 colores de Latte (fondo blanco).
+const LATTE_16: &[(Role, Color)] = &[
+    (Role::Bg, Color::White),
+    (Role::Fg, Color::Black),
+    (Role::BgPanel, Color::White),
+    (Role::BgPopup, Color::White),
+    (Role::Dim, Color::DarkGray),
+    (Role::Border, Color::DarkGray),
+    (Role::Accent, Color::Blue),
+    (Role::Accent2, Color::Magenta),
+    (Role::OnAccent, Color::White),
+    (Role::BorderFocus, Color::Blue),
+    (Role::Header, Color::Gray),
+    (Role::HeaderFg, Color::Black),
+    (Role::Selection, Color::Gray),
+    (Role::CurrentLine, Color::Gray),
+    (Role::Good, Color::Green),
+    (Role::Warning, Color::Yellow),
+    (Role::Error, Color::Red),
+    (Role::Info, Color::Cyan),
+    (Role::Playing, Color::Gray),
+    (Role::OnPlaying, Color::Black),
+];
+
+/// Equivalentes de 16 colores de Frappé (fondo negro).
+const FRAPPE_16: &[(Role, Color)] = &[
+    (Role::Bg, Color::Black),
+    (Role::Fg, Color::White),
+    (Role::BgPanel, Color::Black),
+    (Role::BgPopup, Color::Black),
+    (Role::Dim, Color::Gray),
+    (Role::Border, Color::DarkGray),
+    (Role::Accent, Color::LightBlue),
+    (Role::Accent2, Color::LightMagenta),
+    (Role::OnAccent, Color::Black),
+    (Role::BorderFocus, Color::LightBlue),
+    (Role::Header, Color::DarkGray),
+    (Role::HeaderFg, Color::White),
+    (Role::Selection, Color::DarkGray),
+    (Role::CurrentLine, Color::DarkGray),
+    (Role::Good, Color::LightGreen),
+    (Role::Warning, Color::LightYellow),
+    (Role::Error, Color::LightRed),
+    (Role::Info, Color::LightCyan),
+    (Role::Playing, Color::DarkGray),
+    (Role::OnPlaying, Color::White),
+];
+
+/// Catppuccin Latte, claro.
+pub const CATPPUCCIN_LATTE: Spec = catppuccin(
+    "catppuccin-latte",
+    "claro: Catppuccin Latte (github.com/catppuccin, MIT) con sus colores oficiales sobre #eff1f5",
+    &crate::syntax::catppuccin::LATTE,
+    true,
+    &syntax::PALETTES[3],
+);
+
+/// Catppuccin Frappé, oscuro de contraste medio.
+pub const CATPPUCCIN_FRAPPE: Spec = catppuccin(
+    "catppuccin-frappe",
+    "oscuro: Catppuccin Frappé (github.com/catppuccin, MIT) con sus colores oficiales sobre #303446",
+    &crate::syntax::catppuccin::FRAPPE,
+    false,
+    &syntax::PALETTES[4],
+);
+
 /// Los temas que hay; el primero, el de por defecto.
-pub const THEMES: &[&Spec] = &[&DARKVOID, &SAMPLER];
+pub const THEMES: &[&Spec] = &[&DARKVOID, &SAMPLER, &CATPPUCCIN_LATTE, &CATPPUCCIN_FRAPPE];
 
 /// El nombre del tema por defecto.
 pub const DEFAULT: &str = THEMES[0].name;
