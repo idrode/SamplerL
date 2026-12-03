@@ -937,3 +937,46 @@ fn code_classes_look_different_except_the_reviewed_pairs() {
     }
     reset();
 }
+
+/// Lo que cuesta cambiar de tema: resolverlo (`theme::switch`) y el
+/// cuadro entero que lo sigue, frente a un cuadro sin cambio. En release:
+/// `cargo test --release -p tui coste_cambio_tema -- --ignored --nocapture`.
+#[test]
+#[ignore = "solo las cifras"]
+fn coste_cambio_tema() {
+    use std::time::Instant;
+    let (_, mut app, _engine) = open("themes_cost", Some(SONG));
+    install("darkvoid", "");
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(200, 50)).unwrap();
+    let mut frame = |app: &mut crate::app::App| {
+        terminal.draw(|f| crate::ui::draw(f, app)).unwrap();
+    };
+    for _ in 0..20 {
+        frame(&mut app);
+    }
+    const N: u32 = 200;
+    let t = Instant::now();
+    for _ in 0..N {
+        frame(&mut app);
+    }
+    let plain = t.elapsed() / N;
+    let names = [
+        "sampler",
+        "catppuccin-latte",
+        "catppuccin-frappe",
+        "darkvoid",
+    ];
+    let t = Instant::now();
+    for i in 0..N {
+        theme::switch(names[i as usize % names.len()]).unwrap();
+    }
+    let switch = t.elapsed() / N;
+    let t = Instant::now();
+    for i in 0..N {
+        theme::switch(names[i as usize % names.len()]).unwrap();
+        frame(&mut app);
+    }
+    let both = t.elapsed() / N;
+    println!("cuadro 200×50: {plain:?}; resolver el tema: {switch:?}; cambio + cuadro: {both:?}");
+    reset();
+}

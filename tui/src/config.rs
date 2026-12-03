@@ -2234,6 +2234,10 @@ fn guide_markdown() -> String {
         };
         out.push_str(&format!("| `{name}` | {what} | {keys} |\n"));
     }
+    out.push_str("\n| En `[tema]` | Para | Por defecto |\n| --- | --- | --- |\n");
+    for (name, what, default) in THEME_KEYS {
+        out.push_str(&format!("| `{name}` | {what} | {default} |\n"));
+    }
     out.push_str("\n| En `[colores]` | Para |\n| --- | --- |\n");
     for role in theme::Role::ALL {
         out.push_str(&format!("| `{}` | {} |\n", role.key(), role.description()));

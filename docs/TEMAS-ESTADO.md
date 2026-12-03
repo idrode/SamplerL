@@ -265,7 +265,7 @@ Además, los paneles dibujaban sin fondo ni texto (los de la terminal), y los
 - **Registro de roles**: una macro (`roles!` en `tui/src/theme/roles.rs`)
   declara cada rol una vez: su campo en `Theme`, su clave en `[colores]`, su
   regla de derivación y su descripción para la guía. El enum `Role`, la lista
-  de claves, `Theme::set` y la tabla de la guía salen de ahí.
+  de claves, la estructura `Colors` y la tabla de la guía salen de ahí.
 - **Primarios y derivados**: un tema da la paleta base (`Base`: superficies,
   acentos, estado y los ocho colores de pista; todos obligatorios, lo
   garantiza el tipo) y, si quiere, sobrescrituras de roles. Los demás roles

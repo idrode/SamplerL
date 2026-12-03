@@ -6614,6 +6614,156 @@ color degradado a 256 (`cargo test -p tui contraste_catppuccin -- --ignored --no
   los mismos colores, fondos y estilos en la principal y en la ventana
   con Latte y con Frappé. El editor flotante usa el mismo `draw_editor`.
 
+## Temas globales
+
+Pedido por el usuario, como continuación (sin fase propia): temas que
+cambian los colores de todo el programa, con darkvoid
+(<https://github.com/darkvoid-theme/darkvoid.nvim>, MIT) por defecto, un
+selector en el menú y un sistema en el que añadir un tema sea una constante
+y una línea. Análisis de darkvoid, mapeo y el inventario de antes en
+[TEMAS-ESTADO.md](TEMAS-ESTADO.md); uso, roles, contraste y la receta para
+añadir un tema en [TEMAS.md](TEMAS.md); créditos en `CREDITOS.md`.
+
+### Qué hay
+
+- **Modelo** (`tui/src/theme/`): `roles.rs` declara cada rol una vez con la
+  macro `roles!` (campo, clave de `[colores]`, regla de derivación y
+  descripción para la guía) y de ahí salen el enum `Role`, la lista de
+  claves y la tabla de la guía; `themes.rs` tiene `Base` (la paleta base,
+  obligatoria entera: fondo, texto, borde, dos acentos, correcto, aviso,
+  error, información, selección, cursor y ocho colores de pista), `Spec`
+  (nombre, descripción, si es claro, base, roles fijados, equivalentes de 16
+  colores y paleta del editor) y la lista `THEMES`; `darkvoid.rs`, los 33
+  colores oficiales. El tema se resuelve **una vez** en una estructura plana
+  (`Colors`, a la que `Theme` deja llegar con `Deref`) en un `Cell` del hilo
+  de dibujo; nada se resuelve al dibujar.
+- **Temas**: `darkvoid` (por defecto), `sampler` (todos sus roles fijados
+  con los colores de antes: se ve idéntico, y los tests de pantalla de antes
+  no cambian), `catppuccin-latte` y `catppuccin-frappe` (sus paletas del
+  editor intactas; los roles globales con colores oficiales del sabor; un
+  test lo comprueba).
+- **Colores a mano**: ninguno fuera del módulo del tema (y de las paletas de
+  `syntax.rs`): un test recorre `tui/src` y falla con un `Color::...` o un
+  método de color de `Stylize` fuera de `theme.rs`, `theme/`, `syntax.rs`,
+  `syntax/` y los tests. La lista de lo que se quitó, por archivo, en la
+  sección 4.2 de [TEMAS-ESTADO.md](TEMAS-ESTADO.md).
+- **Fondo**: `ui::themed` pinta el fondo y el texto del tema en todo el
+  cuadro antes de dibujar y quita después los atributos apagados;
+  `theme::Clear` y `theme::ClearPopup` repintan el de los paneles y el de los
+  flotantes y menús. Lo usan la principal y las cuatro ventanas aparte.
+- **Configuración**: `[tema]` con `nombre`, `fondo` (`"tema"` o
+  `"terminal"`), `realce`, `negrita`, `cursiva` y `subrayado`
+  (`config::THEME_KEYS`, en la guía). Sin `[tema]`, darkvoid. Prioridad: el
+  tema, luego `[colores]` (que mueve también los roles derivados que el tema
+  no fija), luego la paleta del editor y `[colores.sintaxis]`, y encima
+  `NO_COLOR` y ASCII. `[editor] paleta = "tema"` es lo de por defecto; una
+  paleta con nombre se respeta como antes.
+- **Selector**: Ver › «Tema» y la acción «Tema» de la paleta (`[teclas]
+  tema`, sin tecla por defecto). Moverse por la lista aplica el tema
+  (`theme::switch`), Esc reinstala lo de antes y Enter lo guarda.
+- **Persistencia**: `config::save_theme` reescribe solo la línea `nombre`
+  de `[tema]` (`with_theme`: por líneas, conserva el comentario de la
+  línea; si no hay sección, la añade), comprueba releyendo con `toml` que
+  solo cambió eso y escribe con `script::atomic`; si la clave está en línea
+  o con puntos, o el archivo no se lee, no lo toca y avisa.
+- **Ventanas aparte**: leen el tema de `config.toml` al arrancar. El saludo
+  lleva un campo más, `tema` (`link::THEME_CAPABILITY`), que un binario de
+  antes ignora; la principal manda `tema<TAB>nombre` (`ToEditor::Theme`,
+  `ToDevices::Theme`, `ToRoll::Theme`, `ToSpectrum::Theme`) solo a quien lo
+  anunció, al conectarse y en cada cambio (`link::ThemeSync`, que solo
+  compara un `&'static str` por vuelta). La versión del protocolo sigue en
+  9. La ventana lo resuelve con sus tablas y su `[colores]`
+  (`theme::from_main`); si no lo conoce, se queda con el suyo y lo avisa.
+- **Visualizaciones y medidores**: el espectro, el espectrograma y el
+  espectro estéreo van en `espectro_bajo`/`medio`/`alto`; el scope y las
+  ruedas, en `scope` y `ruedas`; los medidores pintan su último cuarto en
+  `nivel_alto` cuando el nivel es normal (`ui::meter_spans` y
+  `draw_vertical_meter`) y la pista que satura, en `nivel_satura`.
+- **Realce**: aproximación del «glow» de darkvoid; las clases que brillan
+  allí (palabras clave, funciones, API, definiciones, variables,
+  operadores) van un 25 % más claras y en negrita. Apagado por defecto.
+
+### Decisiones
+
+- **Un solo sistema**: el `Theme` de siempre creció con los roles; nada de
+  un sistema nuevo junto al viejo. Las claves de `[colores]` de antes
+  siguen valiendo.
+- **Roles primarios y derivados**: una regla por rol (`Base`, el mismo que
+  otro o la mezcla de dos), siempre hacia roles anteriores de la lista (lo
+  comprueba un test), para que un tema nuevo solo tenga que dar su base.
+- **Monocromía** (darkvoid): las clases que se separan solo por gris se
+  distinguen con negrita y cursiva (API en negrita, definiciones en
+  cursiva, acentos de la notación en negrita); las parejas que se ven igual
+  en cada tema están revisadas y fijadas en un test (no salen juntas: un
+  número de Lua y una nota, un operador y el legato).
+- **Contraste**: no se cambia ningún hex oficial. Lo que no llega queda en
+  `CONTRAST_EXCEPTIONS` con un suelo justo por debajo de lo medido (tabla en
+  [TEMAS.md](TEMAS.md)). En darkvoid, los bordes y los números de línea en
+  el gris oficial de comentarios y bordes (`#585858`, 2,40:1) en vez del
+  `line_nr` oficial (`#404040`, 1,64:1). En Catppuccin, la selección pasó de
+  `surface2` a `surface1`: el texto encima sube de 3,6 a 4,4 (Latte) y 4,7
+  (Frappé).
+- **`NO_COLOR` no pinta fondos**: sin color no hay fondo que poner.
+- **16 colores**: cada tema trae sus equivalentes ANSI de los roles
+  importantes; los que no, van al más cercano. En `sampler` cambia un poco
+  respecto a antes (la interfaz bajaba a 256 aunque la terminal fuera de
+  16): ahora sigue lo que detecta `TERM`.
+- **Cabecera**: rol propio para el texto (`texto_cabecera`), porque en
+  darkvoid la cabecera va en `#404040` y el texto normal no destaca.
+- **Coste**: el tema se resuelve al cambiar; el dibujo solo lee campos.
+  Cambiar de tema sube un contador (`theme::generation`) que fuerza un
+  redibujo entero (y entra en la clave de la caché de reposo); nada más.
+
+### Tests
+
+`tui/src/theme/tests.rs` (sampler idéntico a la tabla de antes en
+truecolor y 256; reglas de derivación hacia atrás; sobrescrituras que se
+propagan; un tema de prueba registrado sin tocar la lista; ningún color a
+mano fuera del módulo) y `tui/src/tests/themes.rs` (config sin `[tema]` y
+sobrescrituras; `NO_COLOR` y `fondo = "terminal"`; fondo en toda la pantalla
+a 80×24 y 120×40; las celdas clave de cada tema: cabecera, borde con y sin
+foco, fondo; los tramos de los medidores; el selector con vista previa,
+Esc y Enter, y que guardar conserva los comentarios; realce; atributos
+apagados; 256 y 16 colores; ASCII; el editor sigue al tema salvo paleta
+fija; Catppuccin con sus hex; la principal solo manda el tema a quien lo
+anunció; cada ventana lo toma o se queda con el suyo; contraste por tema y
+rol; clases que se distinguen; los hex de darkvoid contra la tabla de
+[TEMAS.md](TEMAS.md)), más `link::theme_tests` (el saludo de antes y el de
+ahora). Cifras: `cargo test -p tui medir_contraste -- --ignored
+--nocapture` y `cargo test --release -p tui coste_cambio_tema -- --ignored
+--nocapture`.
+
+### Consumo
+
+Medido en x86_64 con `scripts/medir-consumo.py` (10 s, dos repeticiones,
+binario de release; «antes» es el commit anterior a los temas). CPU del hilo
+de la interfaz en % de un núcleo y lo que se escribe a la terminal:
+
+| Escenario | antes | sampler | darkvoid | catppuccin-latte |
+| --- | --- | --- | --- | --- |
+| parado 80×24 | 0,4 % · 0,1 kB/s | 0,4 % · 0,1 kB/s | 0,5 % · 0,1 kB/s | 0,5 % · 0,2 kB/s |
+| sonando 80×24 | 3,6 % · 6,7 kB/s | 3,5 % · 6,7 kB/s | 3,9 % · 10,1 kB/s | 3,9 % · 10,4 kB/s |
+| parado 200×50 | 0,7 % · 0,3 kB/s | 0,8 % · 0,3 kB/s | 0,9 % · 0,3 kB/s | 0,9 % · 0,3 kB/s |
+| sonando 200×50 | 7,9 % · 14,9 kB/s | 8,1 % · 14,8 kB/s | 8,4 % · 21,0 kB/s | 9,1 % · 21,6 kB/s |
+
+Con `sampler` es lo de antes (dentro del ruido). Con un tema que pinta
+fondo, cada celda que cambia lleva también su fondo en truecolor: unos 3-7
+kB/s más sonando (un 40-50 %) y algo más de CPU al escribirlo; parado, lo
+mismo. Quien quiera lo de antes tiene `fondo = "terminal"` o el tema
+`sampler`. El hilo de audio no cambia (el motor no se tocó). Cambiar de
+tema: resolverlo, 1,3 µs; el cuadro entero que lo sigue a 200×50, 0,66 ms
+(un cuadro normal, 0,50 ms).
+
+### Qué mirar a mano
+
+En Asahi con kitty, dentro de tmux y en una terminal de 256 colores:
+arrancar con darkvoid; el selector (vista previa, volver a sampler y pasar
+por Catppuccin); todas las ventanas aparte abiertas mientras se cambia; los
+medidores en cada tramo (normal, alto, limitando, saturando); la onda con
+cortes y lo que suena; el editor con comentarios y notación; el resaltado
+en vivo; `realce = true`; `fondo = "terminal"` con transparencia; `LANG=C`
+y `NO_COLOR=1`.
+
 ## Audio de prueba y problemas conocidos
 
 - **Audio de prueba repetible**: `scripts/render-demo.sh [entrada.wav]` renderiza `renders/demo.wav` sin usar la salida de audio. Sin argumento genera antes `renders/synth_break.wav` con `cargo run -p engine --example synth_break` (break sintético determinista: 8 golpes en corcheas a 140 BPM, 44,1 kHz). Variables: `PATTERN`, `SLICES`, `BPM`, `BARS`, `MIN_GAP` (ms), `DETECTOR` (`flux`|`energy`). `renders/` está en `.gitignore`. Para escucharlo: `scp <laptop>:~/sampler/renders/demo.wav .`

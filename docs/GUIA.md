@@ -1807,6 +1807,44 @@ avisa en la línea de estado y todo lo demás sigue igual.
 
 > **Usado en el tutorial:** [paso 13, Guardar, versiones y exportar](PRIMERA-CANCION.md#paso-13-guardar-versiones-y-exportar).
 
+### Temas
+
+Un tema cambia los colores de todo el programa a la vez (la ventana
+principal, el editor y las ventanas aparte). Hay cuatro: `darkvoid` (el de
+por defecto: grises sobre `#1c1c1c` con un verde neón de acento),
+`sampler` (el aspecto de siempre, con los colores de la terminal),
+`catppuccin-latte` (claro) y `catppuccin-frappe` (oscuro).
+
+- **Probarlos**: Ver › «Tema» (o «Tema» en la paleta). Cada tema se ve al
+  moverse por la lista; Enter lo deja y lo guarda en `config.toml`
+  (reescribe solo la línea `nombre` de `[tema]`, con sus comentarios), Esc
+  vuelve al de antes.
+- **Fijarlo**: en `config.toml`,
+
+```toml
+[tema]
+nombre = "catppuccin-frappe"
+fondo = "terminal"   # deja el fondo de la terminal (y su transparencia)
+realce = true        # aproximación del brillo de darkvoid
+```
+
+- **Retocarlo**: `[colores]` cambia un rol suelto sobre el tema (la tabla de
+  roles, abajo); `[editor] paleta` fija otra paleta del editor sobre el tema
+  (por defecto, `"tema"`: la del tema).
+
+El fondo del tema se pinta en toda la pantalla; con `fondo = "terminal"` no
+se pinta nada (con un tema claro se avisa). `realce` es solo una
+aproximación del «glow» de darkvoid: una terminal no dibuja halos, así que
+las palabras clave, las funciones, los nombres y los operadores se aclaran y
+van en negrita. Las ventanas aparte cambian de tema con la principal; una de
+una versión anterior se queda con el suyo. Los roles, el contraste medido de
+cada tema y cómo añadir uno: [TEMAS.md](TEMAS.md).
+
+Créditos: darkvoid (<https://github.com/darkvoid-theme/darkvoid.nvim>, MIT,
+© 2024 aliqyanabid) y Catppuccin (<https://github.com/catppuccin/catppuccin>,
+MIT, © Catppuccin); solo sus valores de color. Ver
+[CREDITOS.md](../CREDITOS.md).
+
 ### Configuración: teclas y colores
 
 `~/.config/sampler/config.toml` (o `$XDG_CONFIG_HOME/sampler/config.toml`)
@@ -1912,6 +1950,15 @@ paleta de 256.
 | `ventana_espectro` | Espectro | — |
 | `panico` | Pánico: silenciar todo lo que suena | `f12` |
 | `pausa_panico` | Pánico en pausa (otra vez: reanudar) | `shift-f12` |
+
+| En `[tema]` | Para | Por defecto |
+| --- | --- | --- |
+| `nombre` | el tema de toda la interfaz (Ver › Tema lo cambia en vivo y lo guarda aquí) | `"darkvoid"` |
+| `fondo` | `"tema"` pinta el fondo del tema en toda la pantalla; `"terminal"` deja el de la terminal (y su transparencia). Con un tema claro hace falta el del tema, y con `"terminal"` se avisa | `"tema"` |
+| `realce` | aproxima el `glow` de darkvoid: palabras clave, funciones, nombres y operadores en negrita y algo más claros (`true`/`false`) | `false` |
+| `negrita` | la negrita en toda la interfaz (`true`/`false`) | `true` |
+| `cursiva` | la cursiva en toda la interfaz (`true`/`false`) | `true` |
+| `subrayado` | el subrayado en toda la interfaz (`true`/`false`) | `true` |
 
 | En `[colores]` | Para |
 | --- | --- |

@@ -1166,3 +1166,17 @@ en «Mejoras sueltas» de [docs/ESTADO.md](ESTADO.md).
        documentadas).
     4. ✅ **Cambio de paleta en caliente** y la ventana aparte.
     5. ✅ **Documentación**.
+37. ✅ **Temas globales** (pedido por el usuario; continuación del
+    rediseño y de las paletas). darkvoid por defecto, `sampler` con el
+    aspecto de antes y Catppuccin Latte y Frappé, en toda la interfaz y en
+    las ventanas aparte. Detalle en «Temas globales» de
+    [docs/ESTADO.md](ESTADO.md); uso y receta en [docs/TEMAS.md](TEMAS.md).
+    1. ✅ **Análisis de darkvoid** y mapeo a roles ([TEMAS-ESTADO.md](TEMAS-ESTADO.md)).
+    2. ✅ **Modelo de roles** y colores sin escribir a mano (`sampler` idéntico).
+    3. ✅ **darkvoid, `[tema]` y el selector** (Ver › Tema, guardado en `config.toml`).
+    4. ✅ **El editor sigue al tema** y lo de antes sigue valiendo.
+    5. ✅ **Catppuccin** como temas completos.
+    6. ✅ **Ventanas aparte** con el tema y cambio en caliente.
+    7. ✅ **Visualizaciones, medidores y pistas** con sus roles.
+    8. ✅ **Contraste y degradación**, medidos por tema y rol.
+    9. ✅ **Documentación** y consumo.

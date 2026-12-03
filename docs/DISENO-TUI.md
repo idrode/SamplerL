@@ -837,3 +837,13 @@ tamaño dado. «Antes» es el binario de justo antes de este trabajo
 - **Parado, el reposo se mantiene** (~1 %): el espectro se sigue
   dibujando solo hasta que ha caído del todo. El espectrograma se
   desplazaba en reposo (11 % parado): ahora se queda quieto.
+
+## 13. Temas
+
+Los colores de esta interfaz ya no van escritos en cada panel: cada
+elemento pinta con un rol del tema (cabecera, borde con y sin foco, onda,
+cortes, lo que suena, medidores por tramos, regla, secciones, mute y solo,
+visualizaciones...), y el tema elegido (`darkvoid` por defecto, `sampler`
+con el aspecto de este diseño) pinta además el fondo de toda la pantalla.
+Roles, temas y cómo añadir uno en [TEMAS.md](TEMAS.md); detalle en «Temas
+globales» de [ESTADO.md](ESTADO.md).
